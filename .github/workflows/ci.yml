@@ -74,6 +74,21 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # One job per browser rather than both projects in one run: the suite hits the relay from a
+    # single address, so two browsers against one relay share one rate-limit bucket and starve each
+    # other into 429s. A job each gets its own relay and its own bucket.
+    #
+    # mobile-safari is the iPhone the hunters carry; chromium stands in for Android Chrome. The
+    # `timing` project stays out: wall-clock budgets on a shared runner measure the runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium
+            browser: chromium
+          - project: mobile-safari
+            browser: webkit
+    name: e2e (${{ matrix.project }})
     services:
       postgres:
         image: postgres:18
@@ -115,17 +130,21 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-chromium
+          key: ${{ runner.os }}-playwright-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
       - name: Install Playwright browsers
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps "$BROWSER"
         working-directory: web
+        env:
+          BROWSER: ${{ matrix.browser }}
       # The browser binaries are cached but the OS packages they link against are not, so a
       # cache hit still needs the system deps installed.
       - name: Install Playwright system deps
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: npx playwright install-deps "$BROWSER"
         working-directory: web
+        env:
+          BROWSER: ${{ matrix.browser }}
 
       # The E2E suite drives the real relay, not a mock: the sync cursor, the SSE stream and the
       # idempotent append are the things most likely to break, and a mock would assert our
@@ -154,13 +173,15 @@ jobs:
           done
           echo "::error::relay did not answer /health within 120s; not running E2E against a dead port"
           exit 1
-      - run: npm run test:e2e -- --project=chromium
+      - run: npm run test:e2e -- --project="$PROJECT"
         working-directory: web
+        env:
+          PROJECT: ${{ matrix.project }}
       - name: Upload Playwright traces
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.project }}
           path: web/test-results/
           retention-days: 7
           if-no-files-found: ignore
