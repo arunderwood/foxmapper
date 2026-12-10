@@ -21,17 +21,16 @@ import { fold, type FoldResult } from './log/fold.js';
 import { add, toLog } from './log/gset.js';
 import { currentIdentity, rememberHunt } from './log/identity.js';
 import {
-  getMeta,
   getReports,
   loadLog,
   openLogDb,
   outboxDepth,
   putAuthored,
-  setMeta,
   type FoxmapperDb,
 } from './log/store.js';
 import { getOffset, measureOffset, type ClockOffset } from './log/clock.js';
 import { Sync } from './log/sync.js';
+import { fetchTarget, HUNT_GONE } from './log/target.js';
 import { isRelayed, type Log, type Report } from './log/types.js';
 import { isReport } from './log/validate.js';
 import { watchPosition, type PositionState } from './sensors/position.js';
@@ -52,14 +51,20 @@ import { loadEstimateEnabled, loadRelayMode, openSettings } from './ui/settings.
 import { openRelaySheet } from './ui/relay-entry.js';
 import { markCompleted, markDeclined, readTourState } from './ui/tour/state.js';
 import { offerTour, runTour } from './ui/tour/tour.js';
-import type { AuthorContext } from './report/author.js';
+import {
+  authorContext,
+  currentPosition,
+  retractionContext,
+  type AuthorContext,
+  type AuthorState,
+} from './report/author.js';
 import { addToHomeScreenOffer, requestPersistence } from './ui/storage.js';
 import type { Target } from './ui/target.js';
-import { el, clear } from './ui/dom.js';
-import { landingField, landingScreen } from './ui/landing.js';
+import { clear } from './ui/dom.js';
+import { startScreen } from './ui/start.js';
 import { captureError, initAnalytics, track } from './analytics/posthog.js';
-import { EstimateClient, warmUp } from './estimate/client.js';
-import type { EstimateResult } from './estimate/types.js';
+import { warmUp } from './estimate/client.js';
+import { LiveEstimate } from './estimate/live.js';
 import type { EstimateTourState } from './ui/tour/steps.js';
 
 const API_ORIGIN = import.meta.env['VITE_API_ORIGIN'] ?? window.location.origin;
@@ -91,11 +96,8 @@ class App {
   #relayTarget: RelayDetails | undefined;
   /** Per-device (settings.ts): the location estimate is computed and drawn only when this is on. */
   #estimateEnabled = false;
-  /** Exists only while the estimate is on and a hunt is open (006 FR-031). */
-  #estimator: EstimateClient | undefined;
-  #estimate: EstimateResult | undefined;
-  /** The log the last request was made from: a position tick must not re-run the estimate. */
-  #estimatedLog: Log | undefined;
+  /** Runs only while the estimate is on and a hunt is open (006 FR-031). */
+  #estimate = new LiveEstimate(() => this.#refresh());
   #clockOffset: ClockOffset = null;
   #queueDepth = 0;
   #live = false;
@@ -192,7 +194,7 @@ class App {
     this.#stopPosition = undefined;
     this.#view?.destroy();
     this.#view = undefined;
-    this.#stopEstimate();
+    this.#estimate.stop();
     this.#live = false;
     this.#huntCode = '';
     this.#target = undefined;
@@ -241,113 +243,18 @@ class App {
     await this.#sync?.repair(missingRemotely.filter(isReport));
   }
 
-  /** The last target this device was told, so an offline reopen knows what it is hunting. */
-  #targetKey(): string {
-    return `target:${this.#huntCode}`;
-  }
-
-  async #cachedTarget(): Promise<Target | undefined> {
-    return getMeta<Target>(this.#db, this.#targetKey());
-  }
-
-  /**
-   * Fetches the target and remembers it.
-   *
-   * FR-004c promises the remembered hunt reopens offline and FR-004b promises the frequency is in
-   * the primary view — which together mean the target cannot live only in a fetch. Cached here so
-   * the second promise survives the first.
-   */
   async #fetchTarget(): Promise<Target | undefined> {
-    try {
-      const response = await fetch(`${API_ORIGIN}/api/hunts/${this.#huntCode}`);
-
-      // 404 is the one answer that means something rather than nothing: this hunt is gone.
-      if (response.status === 404) {
-        this.#huntGone();
-        return undefined;
-      }
-
-      // Any other bad answer — a 5xx, a captive portal's login page — tells us nothing about the
-      // target, so it falls back to what this device was last told. **Bad network is the more
-      // common field failure than no network**, and it was the one case the cache did not cover.
-      if (!response.ok) return this.#cachedTarget();
-
-      const detail = (await response.json()) as { target: Target };
-      await setMeta(this.#db, this.#targetKey(), detail.target);
-      return detail.target;
-    } catch {
-      // Offline, or a body that would not parse. Whatever this device was last told still stands —
-      // and if it was never told, the primary view says the target is unknown rather than
-      // inventing a plausible one.
-      return this.#cachedTarget();
+    const target = await fetchTarget(this.#db, API_ORIGIN, this.#huntCode);
+    if (target === HUNT_GONE) {
+      this.#huntGone();
+      return undefined;
     }
+    return target;
   }
 
   #renderStart(): void {
     clear(this.#root);
-
-    // The relay caps these and 400s past them; without a bound here the first a hunter learns of
-    // the limit is a failed hunt creation. Matches the caps in server/src/routes/hunts.rs.
-    const label = el('input', {
-      id: 'new-label',
-      type: 'text',
-      placeholder: 'Saturday fox',
-      maxlength: '128',
-      'data-testid': 'new-label',
-    });
-    const frequency = el('input', {
-      id: 'new-frequency',
-      type: 'text',
-      placeholder: '146.52',
-      maxlength: '64',
-      'data-testid': 'new-frequency',
-    });
-    const create = el(
-      'button',
-      { type: 'submit', class: 'primary', 'data-testid': 'create-hunt' },
-      'Start a hunt',
-    );
-    // Failure has a home inside the card, next to the button that caused it, rather than as an
-    // orphan below the screen. Hidden until there is something to say.
-    const status = el('p', { class: 'notice', 'data-testid': 'create-status', hidden: true });
-
-    const form = el(
-      'form',
-      { class: 'landing-form', 'data-testid': 'create-form' },
-      landingField('Name your new hunt', label, 'new-label'),
-      landingField('Frequency', frequency, 'new-frequency'),
-      create,
-      status,
-    );
-
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      void (async () => {
-        status.hidden = true;
-        create.toggleAttribute('disabled', true);
-        try {
-          const response = await fetch(`${API_ORIGIN}/api/hunts`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({
-              target: { frequency: frequency.value, label: label.value || 'Fox hunt' },
-            }),
-          });
-          const hunt = (await response.json()) as { code: string };
-          track('hunt_created');
-          window.location.href = `/h/${hunt.code}`;
-        } catch {
-          create.toggleAttribute('disabled', false);
-          status.textContent =
-            'Could not reach the server. Starting a hunt needs a signal; joining one does not.';
-          status.hidden = false;
-        }
-      })();
-    });
-
-    this.#root.append(
-      landingScreen({ testid: 'start-screen', kicker: 'Starting a new hunt', form }),
-    );
+    this.#root.append(startScreen(API_ORIGIN));
   }
 
   #renderJoin(target: Target | undefined): void {
@@ -545,64 +452,22 @@ class App {
     document.body.append(sheetNode);
   }
 
-  /**
-   * The envelope for a report authored right now, or **undefined when this phone has no position**.
-   *
-   * There is no fallback coordinate. A hand-placed position is a fact the hunter asserted; a device
-   * fix is one the phone measured; and when there is neither there is nothing honest to write. The
-   * map used to substitute its default centre here and label it `placed`, which told every other
-   * participant that a human had put the report where it sat.
-   *
-   * Placed outranks measured: a hunter only places themselves when the phone is wrong or silent,
-   * and quietly preferring the fix afterwards would overrule them.
-   */
-  #authorContext(): AuthorContext | undefined {
-    const fix = this.#position.status === 'ready' ? this.#position.fix : undefined;
-
-    const position = this.#placed
-      ? { position: this.#placed, position_source: 'placed' as const }
-      : fix
-        ? {
-            position: { lat: fix.lat, lon: fix.lon },
-            position_source: 'measured' as const,
-            position_accuracy_m: fix.accuracy_m,
-          }
-        : undefined;
-    if (!position) return undefined;
-
+  #authorState(): AuthorState {
     return {
       huntCode: this.#huntCode,
       identity: this.#identity,
-      ...position,
-      observed_at: Date.now(),
-      clock_offset_ms: this.#clockOffset,
+      device: this.#position,
+      placed: this.#placed,
+      clockOffset: this.#clockOffset,
     };
   }
 
-  /**
-   * The envelope for a retraction.
-   *
-   * **Withdrawing a wrong report must never be blocked**, least of all by a missing GPS fix — a
-   * hunter who knows their bearing is wrong and cannot say so leaves the map drawing a wedge
-   * everybody else is about to act on.
-   *
-   * The format requires a position on every record, and a retraction makes no claim about a place:
-   * nothing renders it, because the fold never treats a retraction as an observation. So the
-   * retractor's own position is used when there is one, and otherwise the retraction inherits the
-   * position of the report it withdraws — a fact already in the log rather than a new invention
-   * about where anyone stood.
-   */
+  #authorContext(): AuthorContext | undefined {
+    return authorContext(this.#authorState(), Date.now());
+  }
+
   #retractionContext(report: Report): AuthorContext {
-    return (
-      this.#authorContext() ?? {
-        huntCode: this.#huntCode,
-        identity: this.#identity,
-        position: report.position,
-        position_source: report.position_source,
-        observed_at: Date.now(),
-        clock_offset_ms: this.#clockOffset,
-      }
-    );
+    return retractionContext(this.#authorState(), report, Date.now());
   }
 
   /** Point-at-map (FR-008a): the hunter taps where they are, and that is where their reports come from. */
@@ -643,39 +508,16 @@ class App {
 
   #estimateTourState(): EstimateTourState {
     if (!this.#estimateEnabled) return 'off';
-    return this.#estimate && this.#estimate.regions.length > 0 ? 'region' : 'none';
+    const result = this.#estimate.result;
+    return result && result.regions.length > 0 ? 'region' : 'none';
   }
 
-  /**
-   * Keeps the estimate in step with the log (006 FR-019): a new request whenever the log changed,
-   * and nothing on a position tick. The worker is created the first time it is needed and exists
-   * only while the estimate is on.
-   */
   #syncEstimate(active: FoldResult['active']): void {
     if (!this.#estimateEnabled || !this.#view) {
-      this.#stopEstimate();
+      this.#estimate.stop();
       return;
     }
-    this.#estimator ??= new EstimateClient({
-      onResult: (result) => {
-        this.#estimate = result;
-        this.#refresh();
-      },
-      // The last region stays on screen: a failed update is not a reason to draw nothing (FR-020).
-      onError: (error) => captureError(error),
-    });
-    if (this.#log !== this.#estimatedLog) {
-      this.#estimatedLog = this.#log;
-      this.#estimator.request(active);
-    }
-  }
-
-  /** Off, or the hunt view is gone: no worker, no region, no warnings (006 FR-031). */
-  #stopEstimate(): void {
-    this.#estimator?.dispose();
-    this.#estimator = undefined;
-    this.#estimate = undefined;
-    this.#estimatedLog = undefined;
+    this.#estimate.update(this.#log, active);
   }
 
   /**
@@ -696,7 +538,7 @@ class App {
     this.#syncEstimate(folded.active);
     this.#view?.update({
       fold: folded,
-      estimate: this.#estimateEnabled ? this.#estimate : undefined,
+      estimate: this.#estimateEnabled ? this.#estimate.result : undefined,
       target: this.#target,
       huntCode: this.#huntCode,
       live: this.#live && navigator.onLine,
@@ -741,11 +583,7 @@ class App {
           huntCode: this.#huntCode,
           huntLabel: this.#target?.label,
           // Same precedence a report uses: a hand-placed position outranks the fix (005 FR-010).
-          position:
-            this.#placed ??
-            (this.#position.status === 'ready'
-              ? { lat: this.#position.fix.lat, lon: this.#position.fix.lon }
-              : undefined),
+          position: currentPosition(this.#position, this.#placed),
         }),
       onBeginRelay: () =>
         openRelaySheet((details) => {
@@ -764,7 +602,7 @@ class App {
     this.#sync?.stop();
     this.#stopPosition?.();
     this.#view?.destroy();
-    this.#stopEstimate();
+    this.#estimate.stop();
   }
 }
 
