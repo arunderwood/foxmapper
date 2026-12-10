@@ -1068,6 +1068,15 @@ label {
   background: transparent;
 }
 
+/* Above the status and report bars (both 2), below the tour offer (8) and the sheets (10). The
+   popup lives inside the map, so at the map's own level any popup near the top of a short map —
+   a narrow phone, chips wrapped to four rows, the home-screen tip taking height — opens under the
+   chips, and a tap on Delete lands on "Set where you are" instead. The hunter just asked for this
+   popup; it may cover the status for as long as it is open. */
+.maplibregl-popup {
+  z-index: 3;
+}
+
 /* MapLibre's popup is white by default and would be unreadable against this palette. Scoped for
    specificity, for the same reason as the attribution above. */
 .maplibregl-popup .maplibregl-popup-content {
