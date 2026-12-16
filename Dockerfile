@@ -36,7 +36,7 @@ RUN touch src/main.rs src/lib.rs && cargo build --release
 # Distroless: no shell, no package manager, no apt, and a non-root default user. `cc` rather than
 # `base` because the binary links libgcc_s.so.1, which `base` does not carry. CA certificates ship
 # in the image already. The tag is pinned by index digest — see .github/dependabot.yml for why.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:46bae1955087b0be4992274c775bbc94896c664fad4a45c0ab0cbbb6d4cf47ea AS runtime
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd AS runtime
 WORKDIR /app
 COPY --from=server /app/target/release/foxmapper-server /usr/local/bin/foxmapper-server
 # Deliberately not `--chown`: the bundle lands root-owned and world-readable while the process runs
