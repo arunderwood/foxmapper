@@ -4,7 +4,7 @@
  * checks our sync implementation against Node's, which is OpenSSL.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createHash } from 'node:crypto';
 import { sha256, sha256Utf8, toHex } from '../../src/log/sha256.js';
 
@@ -18,8 +18,8 @@ describe('sha256', () => {
     );
   });
 
-  it('agrees with node:crypto on arbitrary bytes', () => {
-    fc.assert(
+  it('agrees with node:crypto on arbitrary bytes', async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 512 }), (bytes) => {
         const expected = createHash('sha256').update(bytes).digest('hex');
         expect(toHex(sha256(bytes))).toBe(expected);
@@ -36,8 +36,8 @@ describe('sha256', () => {
     }
   });
 
-  it('agrees with node:crypto on utf8 text', () => {
-    fc.assert(
+  it('agrees with node:crypto on utf8 text', async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         const expected = createHash('sha256').update(text, 'utf8').digest('hex');
         expect(toHex(sha256Utf8(text))).toBe(expected);

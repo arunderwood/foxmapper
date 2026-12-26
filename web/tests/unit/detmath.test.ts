@@ -8,7 +8,7 @@
  * from their being built only from exactly specified operations.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { atan2, cos, exp, ln, PI, sin, toDegrees, toRadians } from '../../src/estimate/detmath.js';
 
 const TOLERANCE = 1e-12;
@@ -32,17 +32,17 @@ const double = (min: number, max: number) =>
   fc.double({ min, max, noNaN: true, noDefaultInfinity: true });
 
 describe('exp', () => {
-  it('matches Math.exp on [−745, 0]', () => {
+  it('matches Math.exp on [−745, 0]', async () => {
     for (const x of grid(-745, 0, 20_000))
       expect(close(exp(x), Math.exp(x)), `exp(${x})`).toBe(true);
-    fc.assert(
+    await fc.assert(
       fc.property(double(-745, 0), (x) => close(exp(x), Math.exp(x))),
       { numRuns: 5_000 },
     );
   });
 
-  it('matches Math.exp on small positive arguments', () => {
-    fc.assert(
+  it('matches Math.exp on small positive arguments', async () => {
+    await fc.assert(
       fc.property(double(0, 50), (x) => close(exp(x), Math.exp(x))),
       { numRuns: 2_000 },
     );
@@ -57,10 +57,10 @@ describe('exp', () => {
 });
 
 describe('ln', () => {
-  it('matches Math.log on (0, 1e6]', () => {
+  it('matches Math.log on (0, 1e6]', async () => {
     for (const x of grid(1e-6, 1e6, 20_000))
       expect(close(ln(x), Math.log(x)), `ln(${x})`).toBe(true);
-    fc.assert(
+    await fc.assert(
       fc.property(double(Number.MIN_VALUE, 1e6), (x) => close(ln(x), Math.log(x))),
       {
         numRuns: 5_000,
@@ -68,8 +68,8 @@ describe('ln', () => {
     );
   });
 
-  it('keeps its relative accuracy next to 1', () => {
-    fc.assert(
+  it('keeps its relative accuracy next to 1', async () => {
+    await fc.assert(
       fc.property(double(0.999, 1.001), (x) => close(ln(x), Math.log(x))),
       {
         numRuns: 2_000,
@@ -85,12 +85,12 @@ describe('ln', () => {
 });
 
 describe('sin and cos', () => {
-  it('match Math on [−4π, 4π]', () => {
+  it('match Math on [−4π, 4π]', async () => {
     for (const x of grid(-4 * Math.PI, 4 * Math.PI, 20_000)) {
       expect(close(sin(x), Math.sin(x)), `sin(${x})`).toBe(true);
       expect(close(cos(x), Math.cos(x)), `cos(${x})`).toBe(true);
     }
-    fc.assert(
+    await fc.assert(
       fc.property(
         double(-4 * Math.PI, 4 * Math.PI),
         (x) => close(sin(x), Math.sin(x)) && close(cos(x), Math.cos(x)),
@@ -109,8 +109,8 @@ describe('sin and cos', () => {
 });
 
 describe('atan2', () => {
-  it('matches Math.atan2 in all four quadrants', () => {
-    fc.assert(
+  it('matches Math.atan2 in all four quadrants', async () => {
+    await fc.assert(
       fc.property(double(-1e4, 1e4), double(-1e4, 1e4), (y, x) =>
         close(atan2(y, x), Math.atan2(y, x)),
       ),
@@ -141,8 +141,8 @@ describe('atan2', () => {
 });
 
 describe('determinism', () => {
-  it('returns identical bits across calls', () => {
-    fc.assert(
+  it('returns identical bits across calls', async () => {
+    await fc.assert(
       fc.property(double(-700, 700), (x) =>
         [
           [exp(x), exp(x)],

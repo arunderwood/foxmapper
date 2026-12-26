@@ -6,7 +6,7 @@
  * everything that does not depend on the engine — order, retraction, and the result's shape.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { canonicalJson, estimate } from '../../src/estimate/estimate.js';
 import { toEstimateInput } from '../../src/estimate/input.js';
 import type { EstimateResult } from '../../src/estimate/types.js';
@@ -47,8 +47,8 @@ function run(active: readonly ObservationReport[]): EstimateResult {
 }
 
 describe('estimate determinism', () => {
-  it('gives byte-identical results for shuffled input', () => {
-    fc.assert(
+  it('gives byte-identical results for shuffled input', async () => {
+    await fc.assert(
       fc.property(huntArb, fc.array(fc.nat()), (active, keys) => {
         const shuffled = active
           .map((report, i) => ({ report, key: keys[i] ?? i }))
@@ -63,8 +63,8 @@ describe('estimate determinism', () => {
     );
   });
 
-  it('forgets a retracted report entirely (FR-007)', () => {
-    fc.assert(
+  it('forgets a retracted report entirely (FR-007)', async () => {
+    await fc.assert(
       fc.property(
         huntArb.chain((active) =>
           fc.tuple(
@@ -82,8 +82,8 @@ describe('estimate determinism', () => {
     );
   });
 
-  it('holds at least 9 in 10 of the probability in its regions', () => {
-    fc.assert(
+  it('holds at least 9 in 10 of the probability in its regions', async () => {
+    await fc.assert(
       fc.property(huntArb, (active) => {
         const result = run(active);
         if (result.status === 'none') return result.regions.length === 0;
@@ -94,8 +94,8 @@ describe('estimate determinism', () => {
     );
   });
 
-  it('never says which report disagrees (FR-026)', () => {
-    fc.assert(
+  it('never says which report disagrees (FR-026)', async () => {
+    await fc.assert(
       fc.property(huntArb, (active) => {
         const result = run(active);
         const text = canonicalJson(result);

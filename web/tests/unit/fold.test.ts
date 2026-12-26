@@ -6,7 +6,7 @@
  * property test rather than a hope.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { fold } from '../../src/log/fold.js';
 import { toLog } from '../../src/log/gset.js';
 import type { Report } from '../../src/log/types.js';
@@ -43,8 +43,8 @@ const logWithRealRetractionsArb = fc
   });
 
 describe('fold order-independence', () => {
-  it('fold(shuffle(log)) == fold(log)', () => {
-    fc.assert(
+  it('fold(shuffle(log)) == fold(log)', async () => {
+    await fc.assert(
       fc.property(logWithRealRetractionsArb, (reports) => {
         const shuffled = [...reports].reverse();
         expect(foldSignature(shuffled)).toEqual(foldSignature(reports));
@@ -52,8 +52,8 @@ describe('fold order-independence', () => {
     );
   });
 
-  it('holds under an arbitrary permutation, not just reversal', () => {
-    fc.assert(
+  it('holds under an arbitrary permutation, not just reversal', async () => {
+    await fc.assert(
       fc.property(logWithRealRetractionsArb, fc.integer(), (reports, seed) => {
         const shuffled = [...reports].sort((a, b) =>
           a.id + String(seed) < b.id + String(seed) ? -1 : 1,
@@ -65,11 +65,11 @@ describe('fold order-independence', () => {
 });
 
 describe('fold retraction semantics', () => {
-  it('a retraction arriving BEFORE its target still retracts it', () => {
+  it('a retraction arriving BEFORE its target still retracts it', async () => {
     // The rule the contract calls the single most important one: networks reorder, and a device
     // may hold a retraction before the report it names. Walk-and-mark passes every other test
     // and fails this one.
-    fc.assert(
+    await fc.assert(
       fc.property(bearingReportArb, uuidArb, (target, retractionId) => {
         const retraction: Report = {
           ...target,
@@ -88,8 +88,8 @@ describe('fold retraction semantics', () => {
     );
   });
 
-  it('a retraction whose target never arrives is inert, not an error', () => {
-    fc.assert(
+  it('a retraction whose target never arrives is inert, not an error', async () => {
+    await fc.assert(
       fc.property(retractionOfArb(uuidArb), observationReportArb, (retraction, unrelated) => {
         fc.pre(retraction.payload.retracts_id !== unrelated.id);
         fc.pre(retraction.id !== unrelated.id);
@@ -101,16 +101,16 @@ describe('fold retraction semantics', () => {
     );
   });
 
-  it('retractions are never themselves active', () => {
-    fc.assert(
+  it('retractions are never themselves active', async () => {
+    await fc.assert(
       fc.property(logArb, (reports) => {
         for (const r of fold(toLog(reports)).active) expect(r.kind).not.toBe('retraction');
       }),
     );
   });
 
-  it('a retracted fix does not leave the target found', () => {
-    fc.assert(
+  it('a retracted fix does not leave the target found', async () => {
+    await fc.assert(
       fc.property(fixReportArb, uuidArb, (found, retractionId) => {
         fc.pre(retractionId !== found.id);
         const retraction: Report = {
@@ -127,16 +127,16 @@ describe('fold retraction semantics', () => {
 });
 
 describe('fold union laws', () => {
-  it('is idempotent: fold(A ∪ A) == fold(A)', () => {
-    fc.assert(
+  it('is idempotent: fold(A ∪ A) == fold(A)', async () => {
+    await fc.assert(
       fc.property(logWithRealRetractionsArb, (a) => {
         expect(foldSignature([...a, ...a])).toEqual(foldSignature(a));
       }),
     );
   });
 
-  it('is commutative: fold(A ∪ B) == fold(B ∪ A)', () => {
-    fc.assert(
+  it('is commutative: fold(A ∪ B) == fold(B ∪ A)', async () => {
+    await fc.assert(
       fc.property(logWithRealRetractionsArb, logWithRealRetractionsArb, (a, b) => {
         const ab = dedupeById([...a, ...b]);
         const ba = dedupeById([...b, ...a]);
@@ -147,10 +147,10 @@ describe('fold union laws', () => {
 });
 
 describe('fold identity rules', () => {
-  it('two identical relayed reports both survive — they are not deduplicated', () => {
+  it('two identical relayed reports both survive — they are not deduplicated', async () => {
     // Two operators hearing one voice call each relay it. The system cannot know they describe
     // one observation, and collapsing them would destroy a real report.
-    fc.assert(
+    await fc.assert(
       fc.property(bearingReportArb, uuidArb, (report, secondId) => {
         fc.pre(secondId !== report.id);
         const twin = { ...report, id: secondId };
@@ -159,8 +159,8 @@ describe('fold identity rules', () => {
     );
   });
 
-  it('is age-neutral: shifting every timestamp changes nothing', () => {
-    fc.assert(
+  it('is age-neutral: shifting every timestamp changes nothing', async () => {
+    await fc.assert(
       fc.property(logWithRealRetractionsArb, fc.integer({ min: -1e9, max: 1e9 }), (reports, d) => {
         const shifted = reports.map((r) => ({ ...r, observed_at: r.observed_at + d }));
         const before = foldSignature(reports);
@@ -171,8 +171,8 @@ describe('fold identity rules', () => {
     );
   });
 
-  it('derives observers from active reports only', () => {
-    fc.assert(
+  it('derives observers from active reports only', async () => {
+    await fc.assert(
       fc.property(bearingReportArb, uuidArb, (report, retractionId) => {
         fc.pre(retractionId !== report.id);
         const retraction: Report = {

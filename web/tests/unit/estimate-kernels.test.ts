@@ -5,7 +5,7 @@
  * below reads as geometry: east is +x, north is +y, and a heading of 90° points along +x.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   isSupported,
   kernel,
@@ -63,9 +63,9 @@ const FLOORS: [EstimateReport, number][] = [
 ];
 
 describe('every kernel (FR-040)', () => {
-  it.each(FLOORS)('%o never falls below its floor, nor rises above 1', (report, floor) => {
+  it.each(FLOORS)('%o never falls below its floor, nor rises above 1', async (report, floor) => {
     const p = prepare(report, ORIGIN, V);
-    fc.assert(
+    await fc.assert(
       fc.property(point, ({ x, y }) => {
         const k = kernel(p, x, y);
         return k >= floor && k <= 1;
@@ -73,9 +73,9 @@ describe('every kernel (FR-040)', () => {
     );
   });
 
-  it.each(FLOORS)('%o agrees with its own log form', (report) => {
+  it.each(FLOORS)('%o agrees with its own log form', async (report) => {
     const p = prepare(report, ORIGIN, V);
-    fc.assert(
+    await fc.assert(
       fc.property(
         point,
         ({ x, y }) => Math.abs(Math.exp(logKernel(p, x, y)) - kernel(p, x, y)) < 1e-12,
@@ -99,8 +99,8 @@ describe('every kernel (FR-040)', () => {
 });
 
 describe('bearing (FR-004a)', () => {
-  it('is highest along its heading', () => {
-    fc.assert(
+  it('is highest along its heading', async () => {
+    await fc.assert(
       fc.property(
         direction,
         fc.double({ min: 0.1, max: 12, noNaN: true }),
@@ -115,8 +115,8 @@ describe('bearing (FR-004a)', () => {
     );
   });
 
-  it('adds only its floor beyond its stated range', () => {
-    fc.assert(
+  it('adds only its floor beyond its stated range', async () => {
+    await fc.assert(
       fc.property(
         direction,
         fc.constantFrom<WireDigit>(1, 3, 5),
@@ -184,11 +184,11 @@ describe('signal strength (FR-004b)', () => {
     expect(kernel(p, median * 1.1, 0)).toBeLessThan(kernel(p, median, 0));
   });
 
-  it('pulls a louder report harder at small distances', () => {
+  it('pulls a louder report harder at small distances', async () => {
     const weak = prepare(omni(2), ORIGIN, V);
     const medium = prepare(omni(5), ORIGIN, V);
     const strong = prepare(omni(8), ORIGIN, V);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.double({ min: 0.001, max: V.OMNI_MEDIAN_KM.strong, noNaN: true }),
         direction,
@@ -203,9 +203,9 @@ describe('signal strength (FR-004b)', () => {
     );
   });
 
-  it('says nothing about direction', () => {
+  it('says nothing about direction', async () => {
     const p = prepare(omni(5), ORIGIN, V);
-    fc.assert(
+    await fc.assert(
       fc.property(distance, direction, direction, (d, a, b) => {
         const qa = at(a, d);
         const qb = at(b, d);
@@ -223,8 +223,8 @@ describe('signal strength (FR-004b)', () => {
 describe('heard nothing (FR-004c)', () => {
   const p = prepare(heardNothing, ORIGIN, V);
 
-  it('never raises any place', () => {
-    fc.assert(fc.property(point, ({ x, y }) => kernel(p, x, y) <= 1));
+  it('never raises any place', async () => {
+    await fc.assert(fc.property(point, ({ x, y }) => kernel(p, x, y) <= 1));
   });
 
   it('lowers its own spot to the floor and leaves the ground past the outer radius alone', () => {
@@ -233,18 +233,18 @@ describe('heard nothing (FR-004c)', () => {
     expect(kernel(p, V.NULL_CLEAR_OUTER_KM * 1.01, 0)).toBe(1);
   });
 
-  it('never creates ground for the fox (FR-015)', () => {
+  it('never creates ground for the fox (FR-015)', async () => {
     expect(supportBox(p)).toBeNull();
-    fc.assert(fc.property(point, ({ x, y }) => !isSupported(p, x, y)));
+    await fc.assert(fc.property(point, ({ x, y }) => !isSupported(p, x, y)));
   });
 });
 
 describe('found it (FR-005)', () => {
   const p = prepare(found, ORIGIN, V);
 
-  it('is highest at its position', () => {
+  it('is highest at its position', async () => {
     expect(kernel(p, 0, 0)).toBe(1);
-    fc.assert(
+    await fc.assert(
       fc.property(distance, direction, (d, deg) => {
         const q = at(deg, d);
         return kernel(p, q.x, q.y) < 1;
@@ -252,8 +252,8 @@ describe('found it (FR-005)', () => {
     );
   });
 
-  it('leaves every other place at least its floor, so a wrong find can be outweighed', () => {
-    fc.assert(fc.property(point, ({ x, y }) => kernel(p, x, y) >= V.FIX_FLOOR));
+  it('leaves every other place at least its floor, so a wrong find can be outweighed', async () => {
+    await fc.assert(fc.property(point, ({ x, y }) => kernel(p, x, y) >= V.FIX_FLOOR));
   });
 
   it('widens to the grid it is drawn on, never narrows', () => {
@@ -264,11 +264,11 @@ describe('found it (FR-005)', () => {
 });
 
 describe('support (research R4)', () => {
-  it('holds exactly where a positive kernel rises above twice its floor', () => {
+  it('holds exactly where a positive kernel rises above twice its floor', async () => {
     for (const report of [bearing(123), omni(5), found]) {
       const p = prepare(report, ORIGIN, V);
       const floor = FLOORS.find(([r]) => r.kind === report.kind)![1];
-      fc.assert(
+      await fc.assert(
         fc.property(
           point,
           ({ x, y }) => isSupported(p, x, y) === kernel(p, x, y) > V.SUPPORT_FLOOR_MULTIPLE * floor,
@@ -277,11 +277,11 @@ describe('support (research R4)', () => {
     }
   });
 
-  it('fits inside the support box', () => {
+  it('fits inside the support box', async () => {
     for (const report of [bearing(300, 3, 5), omni(2), omni(8), found]) {
       const p = prepare(report, ORIGIN, V);
       const box = supportBox(p)!;
-      fc.assert(
+      await fc.assert(
         fc.property(
           point,
           ({ x, y }) =>
@@ -294,9 +294,9 @@ describe('support (research R4)', () => {
 });
 
 describe('the grid’s row loop', () => {
-  it.each(FLOORS)('%o multiplies exactly the ratio, bit for bit', (report) => {
+  it.each(FLOORS)('%o multiplies exactly the ratio, bit for bit', async (report) => {
     const p = prepare(report, ORIGIN, V);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.double({ min: -60, max: 60, noNaN: true }),
         fc.double({ min: -60, max: 0, noNaN: true }),

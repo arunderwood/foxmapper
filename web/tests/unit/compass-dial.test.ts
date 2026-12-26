@@ -6,7 +6,7 @@
  * that a pointer sweep maps to a heading the way the twist relies on.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   createHeadingSmoother,
   pointerBearing,
@@ -74,8 +74,8 @@ describe('twistHeading', () => {
     expect(twistHeading(100, 30, 0)).toBeCloseTo(130);
   });
 
-  it('stays in [0, 360) across the wrap', () => {
-    fc.assert(
+  it('stays in [0, 360) across the wrap', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 359.9, noNaN: true }),
         fc.double({ min: 0, max: 359.9, noNaN: true }),

@@ -5,7 +5,7 @@
  * hand. Both are geometry, so both are checkable without a browser.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import booleanPointInPolygon from '@turf/boolean-point-in-polygon';
 import destination from '@turf/destination';
 import { halfWidthDegrees, rangeKm, wedgeFor } from '../../src/map/wedge.js';
@@ -43,8 +43,8 @@ function along(heading: number, km: number) {
 }
 
 describe('the wedge covers what its observer claimed', () => {
-  it('contains a point along the reported heading', () => {
-    fc.assert(
+  it('contains a point along the reported heading', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 359 }),
         confidenceQArb,
@@ -58,8 +58,8 @@ describe('the wedge covers what its observer claimed', () => {
     );
   });
 
-  it('excludes the opposite direction', () => {
-    fc.assert(
+  it('excludes the opposite direction', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 359 }), (heading) => {
         const wedge = wedgeFor(bearing(heading));
         const behind = along((heading + 180) % 360, 5);
@@ -81,9 +81,9 @@ describe('the wedge covers what its observer claimed', () => {
     expect(booleanPointInPolygon(along(270, 5), wedge)).toBe(false);
   });
 
-  it('does not draw a reflex angle for any heading', () => {
+  it('does not draw a reflex angle for any heading', async () => {
     // The general form of the bug above: a wedge must never contain a point 90° off its heading.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 359 }), confidenceQArb, (heading, q) => {
         const wedge = wedgeFor(bearing(heading, q));
         expect(booleanPointInPolygon(along((heading + 90) % 360, 3), wedge)).toBe(false);
@@ -94,10 +94,10 @@ describe('the wedge covers what its observer claimed', () => {
 });
 
 describe('the wedge is bounded — SC-004', () => {
-  it('excludes a point beyond the reported range, for every bucket', () => {
+  it('excludes a point beyond the reported range, for every bucket', async () => {
     // FR-011: never an unbounded ray. The length is a claim its observer made, not a default
     // wearing their name.
-    fc.assert(
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 359 }), maxRangeRArb, (heading, r) => {
         const wedge = wedgeFor(bearing(heading, 4, r));
         const beyond = along(heading, rangeKm(r) * 1.2);
@@ -106,8 +106,8 @@ describe('the wedge is bounded — SC-004', () => {
     );
   });
 
-  it('is a closed polygon with finite coordinates', () => {
-    fc.assert(
+  it('is a closed polygon with finite coordinates', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 359 }), confidenceQArb, maxRangeRArb, (h, q, r) => {
         const ring = wedgeFor(bearing(h, q, r)).geometry.coordinates[0]!;
         expect(ring.length).toBeGreaterThan(3);

@@ -4,7 +4,7 @@
  * hostile poster can get past a relay that never reads them.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { readFileSync } from 'node:fs';
 import { isReport } from '../../src/log/validate.js';
 import { fold } from '../../src/log/fold.js';
@@ -67,12 +67,12 @@ describe('log-format.md examples', () => {
 });
 
 describe('everything this client writes is readable', () => {
-  it('authored reports of every kind', () => {
-    fc.assert(fc.property(reportArb, (report) => isReport(report)));
+  it('authored reports of every kind', async () => {
+    await fc.assert(fc.property(reportArb, (report) => isReport(report)));
   });
 
-  it('ingested reports carrying their wire fields', () => {
-    fc.assert(
+  it('ingested reports carrying their wire fields', async () => {
+    await fc.assert(
       fc.property(bearingReportArb, nullReportArb, (bearing: BearingReport, heard: NullReport) => {
         const bearingWire = toWireFields(decodeWire(emit(encodeBearing(bearing.payload))));
         const nullWire = toWireFields(decodeWire(emit(encodeNull())));
@@ -85,9 +85,9 @@ describe('everything this client writes is readable', () => {
     );
   });
 
-  it('keeps fields it does not recognise, including the retired bearing provenance (§3, §10)', () => {
+  it('keeps fields it does not recognise, including the retired bearing provenance (§3, §10)', async () => {
     expect(isReport({ ...valid, some_future_field: { nested: true } })).toBe(true);
-    fc.assert(
+    await fc.assert(
       fc.property(bearingReportArb, (bearing) =>
         isReport({
           ...bearing,

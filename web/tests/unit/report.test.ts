@@ -5,7 +5,7 @@
  * Both are checkable here, before a browser or a hilltop is involved.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { composeBearing, CONFIDENCE_CHOICES, RANGE_CHOICES } from '../../src/report/bearing.js';
 import { composeOmni, STRENGTH_CHOICES } from '../../src/report/omni.js';
 import { composeHeardNothing } from '../../src/report/heard_nothing.js';
@@ -81,8 +81,8 @@ describe('bearing entry', () => {
     expect(report.payload.heading_true).toBeCloseTo(256.2 + report.payload.declination, 5);
   });
 
-  it('always converts to true north — both platforms give magnetic', () => {
-    fc.assert(
+  it('always converts to true north — both platforms give magnetic', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: 0, max: 359.9, noNaN: true }), (magnetic) => {
         const report = composeBearing({
           ...context,
@@ -142,8 +142,8 @@ describe('bearing entry', () => {
     );
   });
 
-  it('holds the invariant true = magnetic + declination from either entry side', () => {
-    fc.assert(
+  it('holds the invariant true = magnetic + declination from either entry side', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 0, max: 359.9, noNaN: true }),
         fc.constantFrom('true' as const, 'magnetic' as const),
@@ -164,10 +164,10 @@ describe('bearing entry', () => {
     );
   });
 
-  it('converts a relayed magnetic bearing with the declination at the hunter, anywhere (SC-002)', () => {
+  it('converts a relayed magnetic bearing with the declination at the hunter, anywhere (SC-002)', async () => {
     // ±60° latitude: WMM accuracy degrades near the magnetic poles. Random positions still cover
     // east, west, and near-zero declination.
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.double({ min: -60, max: 60, noNaN: true }),
         fc.double({ min: -180, max: 180, noNaN: true }),
@@ -236,8 +236,8 @@ describe('bearing entry', () => {
     expect(labels).not.toMatch(/\d/);
   });
 
-  it('emits only Q in {3,4,5} and R in {1,3,5}, whatever the buttons offer', () => {
-    fc.assert(
+  it('emits only Q in {3,4,5} and R in {1,3,5}, whatever the buttons offer', async () => {
+    await fc.assert(
       fc.property(confidenceQArb, maxRangeRArb, (q, r) => {
         const report = composeBearing({ ...context, draft, declination, confidence_q: q, max_range_r: r });
         const wire = encodeBearing(report.payload);
@@ -260,8 +260,8 @@ describe('the reports a stock antenna can file', () => {
     expect(STRENGTH_CHOICES.map((c) => c.s)).toEqual([2, 5, 8]);
   });
 
-  it('an omni report never encodes as strength zero', () => {
-    fc.assert(
+  it('an omni report never encodes as strength zero', async () => {
+    await fc.assert(
       fc.property(strengthSArb, (s) => {
         expect(encodeOmni(composeOmni({ ...context, strength_s: s }).payload).s).not.toBe(0);
       }),

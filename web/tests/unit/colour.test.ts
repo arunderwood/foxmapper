@@ -5,7 +5,7 @@
  * client" failing visibly, which is why the algorithm is specified to the byte and tested here.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
@@ -22,24 +22,24 @@ import type { ObservationReport, Report } from '../../src/log/types.js';
 import { bearingReportArb, callsignArb, uuidArb } from './arbitraries.js';
 
 describe('colour is a pure function of the callsign', () => {
-  it('same callsign → same swatch, every time', () => {
-    fc.assert(
+  it('same callsign → same swatch, every time', async () => {
+    await fc.assert(
       fc.property(callsignArb, (cs) => {
         expect(colourFor(cs)).toBe(colourFor(cs));
       }),
     );
   });
 
-  it('normalises case and surrounding whitespace', () => {
-    fc.assert(
+  it('normalises case and surrounding whitespace', async () => {
+    await fc.assert(
       fc.property(callsignArb, (cs) => {
         expect(colourFor(`  ${cs.toLowerCase()}  `)).toBe(colourFor(cs));
       }),
     );
   });
 
-  it('always returns a swatch from the normative palette', () => {
-    fc.assert(
+  it('always returns a swatch from the normative palette', async () => {
+    await fc.assert(
       fc.property(fc.string(), (cs) => {
         expect(PALETTE).toContain(colourFor(cs));
       }),
@@ -174,8 +174,8 @@ describe('duplicate callsign detection', () => {
     expect(colourFor('KI7XYZ')).toBe(colourFor('KI7XYZ'));
   });
 
-  it('detection reads only active reports', () => {
-    fc.assert(
+  it('detection reads only active reports', async () => {
+    await fc.assert(
       fc.property(bearingReportArb, uuidArb, (report, retractionId) => {
         fc.pre(retractionId !== report.id);
         const self = {

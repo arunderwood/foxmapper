@@ -5,7 +5,7 @@
  * null report that implies a direction, is Principle I failing where a hunter can act on it.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { bearingDetailLine, render } from '../../src/map/layers.js';
 import { fold } from '../../src/log/fold.js';
 import { toLog } from '../../src/log/gset.js';
@@ -148,8 +148,8 @@ describe('each kind renders as its rule says', () => {
     });
   });
 
-  it('never renders a retraction', () => {
-    fc.assert(
+  it('never renders a retraction', async () => {
+    await fc.assert(
       fc.property(logArb, (reports) => {
         const { wedges, markers } = renderOf(reports);
         for (const f of [...wedges.features, ...markers.features]) {
@@ -197,8 +197,8 @@ describe('provenance is in the primary view, not a tooltip', () => {
     expect(renderOf([own]).wedges.features[0]!.properties.relayed).toBe(false);
   });
 
-  it('every rendered report carries its observer callsign and colour', () => {
-    fc.assert(
+  it('every rendered report carries its observer callsign and colour', async () => {
+    await fc.assert(
       fc.property(fc.array(observationReportArb, { maxLength: 8 }), (reports) => {
         const unique = [...new Map(reports.map((r) => [r.id, r])).values()];
         const { wedges, markers } = renderOf(unique);
@@ -260,9 +260,9 @@ describe('time is shown with its caveat', () => {
 });
 
 describe('rendering is age-neutral', () => {
-  it('shifting every timestamp changes nothing but the times shown', () => {
+  it('shifting every timestamp changes nothing but the times shown', async () => {
     // FR-012a: no fading, no ranking, no filtering. An old report is evidence, not noise.
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.array(observationReportArb, { maxLength: 6 }),
         fc.integer({ min: -1e9, max: 1e9 }),
@@ -278,10 +278,10 @@ describe('rendering is age-neutral', () => {
     );
   });
 
-  it('renders identically on two devices holding the same log', () => {
+  it('renders identically on two devices holding the same log', async () => {
     // Principle IV, stated as a render property: the map is a fold, computed identically from the
     // same log everywhere.
-    fc.assert(
+    await fc.assert(
       fc.property(logArb, (reports) => {
         const one = renderOf(reports);
         const other = renderOf([...reports].reverse());
