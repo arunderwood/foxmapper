@@ -5,7 +5,7 @@
  * is gone, which is the normal case rather than an edge one.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import 'fake-indexeddb/auto';
 import { createHash } from 'node:crypto';
 
@@ -170,8 +170,8 @@ describe('clock offset', () => {
     expect(isSkewed(SKEW_WARNING_MS - 1)).toBe(false);
   });
 
-  it('display correction never touches the recorded time', () => {
-    fc.assert(
+  it('display correction never touches the recorded time', async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1_600_000_000_000, max: 1_900_000_000_000 }),
         fc.integer({ min: -600_000, max: 600_000 }),
@@ -208,16 +208,16 @@ describe('the audit digest', () => {
     );
   });
 
-  it('agrees with the server on arbitrary id sets', () => {
-    fc.assert(
+  it('agrees with the server on arbitrary id sets', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.uuid({ version: 4 }), { maxLength: 20 }), (ids) => {
         expect(idDigest(ids)).toBe(serverDigest(ids));
       }),
     );
   });
 
-  it('does not depend on order', () => {
-    fc.assert(
+  it('does not depend on order', async () => {
+    await fc.assert(
       fc.property(fc.array(fc.uuid({ version: 4 }), { maxLength: 20 }), (ids) => {
         expect(idDigest(ids)).toBe(idDigest([...ids].reverse()));
       }),

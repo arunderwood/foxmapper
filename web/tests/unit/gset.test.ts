@@ -6,7 +6,7 @@
  * executable form.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { merge, toLog } from '../../src/log/gset.js';
 import type { Log } from '../../src/log/types.js';
 import { logArb, reportArb } from './arbitraries.js';
@@ -22,16 +22,16 @@ function sameLog(a: Log, b: Log): boolean {
 }
 
 describe('G-Set union laws', () => {
-  it('is commutative: merge(A, B) == merge(B, A)', () => {
-    fc.assert(
+  it('is commutative: merge(A, B) == merge(B, A)', async () => {
+    await fc.assert(
       fc.property(logArb, logArb, (a, b) => {
         expect(sameLog(merge(toLog(a), toLog(b)), merge(toLog(b), toLog(a)))).toBe(true);
       }),
     );
   });
 
-  it('is associative: merge(merge(A, B), C) == merge(A, merge(B, C))', () => {
-    fc.assert(
+  it('is associative: merge(merge(A, B), C) == merge(A, merge(B, C))', async () => {
+    await fc.assert(
       fc.property(logArb, logArb, logArb, (a, b, c) => {
         const left = merge(merge(toLog(a), toLog(b)), toLog(c));
         const right = merge(toLog(a), merge(toLog(b), toLog(c)));
@@ -40,8 +40,8 @@ describe('G-Set union laws', () => {
     );
   });
 
-  it('is idempotent: merge(A, A) == A', () => {
-    fc.assert(
+  it('is idempotent: merge(A, A) == A', async () => {
+    await fc.assert(
       fc.property(logArb, (a) => {
         expect(sameLog(merge(toLog(a), toLog(a)), toLog(a))).toBe(true);
       }),
@@ -50,8 +50,8 @@ describe('G-Set union laws', () => {
 });
 
 describe('G-Set merge specifics', () => {
-  it('keys by id, so a duplicate id contributes one entry', () => {
-    fc.assert(
+  it('keys by id, so a duplicate id contributes one entry', async () => {
+    await fc.assert(
       fc.property(reportArb, (report) => {
         const log = toLog([report, { ...report }]);
         expect(log.size).toBe(1);
@@ -59,8 +59,8 @@ describe('G-Set merge specifics', () => {
     );
   });
 
-  it('never removes an entry — the set only grows', () => {
-    fc.assert(
+  it('never removes an entry — the set only grows', async () => {
+    await fc.assert(
       fc.property(logArb, logArb, (a, b) => {
         const merged = merge(toLog(a), toLog(b));
         for (const r of [...a, ...b]) expect(merged.has(r.id)).toBe(true);
@@ -68,16 +68,16 @@ describe('G-Set merge specifics', () => {
     );
   });
 
-  it('merging with an empty log is the identity', () => {
-    fc.assert(
+  it('merging with an empty log is the identity', async () => {
+    await fc.assert(
       fc.property(logArb, (a) => {
         expect(sameLog(merge(toLog(a), toLog([])), toLog(a))).toBe(true);
       }),
     );
   });
 
-  it('does not consult timestamps — a later observed_at does not overwrite an earlier one', () => {
-    fc.assert(
+  it('does not consult timestamps — a later observed_at does not overwrite an earlier one', async () => {
+    await fc.assert(
       fc.property(reportArb, (report) => {
         // Same id, different bodies means immutability was violated upstream. Merge must not
         // adjudicate: it takes one, and never picks by clock. The phone with the fastest clock

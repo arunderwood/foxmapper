@@ -5,7 +5,7 @@
  * so nothing downstream can weight by them, however it is later changed.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { toEstimateInput } from '../../src/estimate/input.js';
 import type { ObservationReport } from '../../src/log/types.js';
 import { observationReportArb } from './arbitraries.js';
@@ -29,8 +29,8 @@ function keysDeep(value: unknown): string[] {
 }
 
 describe('toEstimateInput', () => {
-  it('drops every time, clock, accuracy, placement and relay field', () => {
-    fc.assert(
+  it('drops every time, clock, accuracy, placement and relay field', async () => {
+    await fc.assert(
       fc.property(activeArb, (active) => {
         const input = toEstimateInput(active, 1);
         const keys = new Set(input.reports.flatMap(keysDeep));
@@ -39,8 +39,8 @@ describe('toEstimateInput', () => {
     );
   });
 
-  it('gives the same output whatever order the reports come in', () => {
-    fc.assert(
+  it('gives the same output whatever order the reports come in', async () => {
+    await fc.assert(
       fc.property(activeArb, fc.integer(), (active, seed) => {
         const shuffled = [...active].sort((a, b) => (a.id + seed < b.id + seed ? 1 : -1));
         expect(toEstimateInput(shuffled, 7)).toEqual(toEstimateInput(active, 7));
@@ -48,8 +48,8 @@ describe('toEstimateInput', () => {
     );
   });
 
-  it('sorts by id', () => {
-    fc.assert(
+  it('sorts by id', async () => {
+    await fc.assert(
       fc.property(activeArb, (active) => {
         const ids = toEstimateInput(active, 0).reports.map((r) => r.id);
         return ids.every((id, i) => i === 0 || ids[i - 1]! <= id);
@@ -57,8 +57,8 @@ describe('toEstimateInput', () => {
     );
   });
 
-  it('maps a relayed report and a direct one with the same content alike', () => {
-    fc.assert(
+  it('maps a relayed report and a direct one with the same content alike', async () => {
+    await fc.assert(
       fc.property(observationReportArb, (report) => {
         const direct = {
           ...report,

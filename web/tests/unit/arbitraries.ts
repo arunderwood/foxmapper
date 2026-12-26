@@ -1,5 +1,5 @@
 /** Shared fast-check arbitraries for the log property suites. */
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import type {
   BearingReport,
   ConfidenceQ,

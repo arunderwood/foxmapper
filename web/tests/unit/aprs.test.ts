@@ -6,7 +6,7 @@
  * exists that cannot express it.
  */
 import { describe, expect, it } from 'vitest';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import {
   brgToDegrees,
   decodeWire,
@@ -33,8 +33,8 @@ const dfsFieldArb = fc
   .map(([s, h, g, d]) => `DFS${s}${h}${g}${d}`);
 
 describe('round-trip, ours: decode(encode(r)) == r', () => {
-  it('a bearing survives encode → string → decode with its digits intact', () => {
-    fc.assert(
+  it('a bearing survives encode → string → decode with its digits intact', async () => {
+    await fc.assert(
       fc.property(bearingReportArb, (report) => {
         const wire = encodeBearing(report.payload);
         expect(decodeWire(wire.raw)).toEqual(wire);
@@ -42,8 +42,8 @@ describe('round-trip, ours: decode(encode(r)) == r', () => {
     );
   });
 
-  it('a bearing round-trips its confidence and range digits back to the payload', () => {
-    fc.assert(
+  it('a bearing round-trips its confidence and range digits back to the payload', async () => {
+    await fc.assert(
       fc.property(bearingReportArb, (report) => {
         const fields = bearingFieldsFromWire(decodeWire(encodeBearing(report.payload).raw));
         expect(fields.confidence_q).toBe(report.payload.confidence_q);
@@ -52,10 +52,10 @@ describe('round-trip, ours: decode(encode(r)) == r', () => {
     );
   });
 
-  it('a bearing round-trips its heading, to the degree the wire can carry', () => {
+  it('a bearing round-trips its heading, to the degree the wire can carry', async () => {
     // BRG is three digits, so the wire holds whole degrees. The rounding is the format's, and
     // stating it as a property beats pretending the wire carries a tenth of a degree.
-    fc.assert(
+    await fc.assert(
       fc.property(bearingReportArb, (report) => {
         const fields = bearingFieldsFromWire(decodeWire(encodeBearing(report.payload).raw));
         expect(fields.heading_true).toBe(Math.round(report.payload.heading_true) % 360);
@@ -63,8 +63,8 @@ describe('round-trip, ours: decode(encode(r)) == r', () => {
     );
   });
 
-  it('an omni report survives encode → string → decode', () => {
-    fc.assert(
+  it('an omni report survives encode → string → decode', async () => {
+    await fc.assert(
       fc.property(omniReportArb, (report) => {
         const wire = encodeOmni(report.payload);
         expect(decodeWire(wire.raw)).toEqual(wire);
@@ -73,8 +73,8 @@ describe('round-trip, ours: decode(encode(r)) == r', () => {
     );
   });
 
-  it('a heard-nothing report survives encode → string → decode', () => {
-    fc.assert(
+  it('a heard-nothing report survives encode → string → decode', async () => {
+    await fc.assert(
       fc.property(nullReportArb, () => {
         const wire = encodeNull();
         expect(decodeWire(wire.raw)).toEqual(wire);
@@ -87,24 +87,24 @@ describe('round-trip, theirs: emitFromDigits(decode(w)) == w', () => {
   // The one the contract predicts will fail first. Re-emitting from the PARSED digits rather
   // than from `raw` is what proves the parse captured everything; using `raw` would make this
   // test vacuous.
-  it('every valid DF extension survives, including Q=0–9 and R=0–9', () => {
-    fc.assert(
+  it('every valid DF extension survives, including Q=0–9 and R=0–9', async () => {
+    await fc.assert(
       fc.property(dfExtensionArb, (w) => {
         expect(emitFromDigits(decodeWire(w))).toBe(w);
       }),
     );
   });
 
-  it('every valid DFS field survives, including s=0–9 and non-default h/g/d', () => {
-    fc.assert(
+  it('every valid DFS field survives, including s=0–9 and non-default h/g/d', async () => {
+    await fc.assert(
       fc.property(dfsFieldArb, (w) => {
         expect(emitFromDigits(decodeWire(w))).toBe(w);
       }),
     );
   });
 
-  it('retains the raw string exactly as received', () => {
-    fc.assert(
+  it('retains the raw string exactly as received', async () => {
+    await fc.assert(
       fc.property(fc.oneof(dfExtensionArb, dfsFieldArb), (w) => {
         expect(decodeWire(w).raw).toBe(w);
       }),
@@ -119,10 +119,10 @@ describe('round-trip, theirs: emitFromDigits(decode(w)) == w', () => {
 });
 
 describe('the honesty cap, asserted mechanically', () => {
-  it('Q ∈ {3,4,5} for every report our interface can author', () => {
+  it('Q ∈ {3,4,5} for every report our interface can author', async () => {
     // Principle I expressed as an encoding constraint. A log emitting Q=8 would still parse and
     // would still be valid APRS; it would not be FoxMapper.
-    fc.assert(
+    await fc.assert(
       fc.property(bearingReportArb, (report) => {
         const wire = encodeBearing(report.payload);
         expect([3, 4, 5]).toContain(wire.q);
@@ -130,16 +130,16 @@ describe('the honesty cap, asserted mechanically', () => {
     );
   });
 
-  it('R ∈ {1,3,5} for every report our interface can author', () => {
-    fc.assert(
+  it('R ∈ {1,3,5} for every report our interface can author', async () => {
+    await fc.assert(
       fc.property(bearingReportArb, (report) => {
         expect([1, 3, 5]).toContain(encodeBearing(report.payload).r);
       }),
     );
   });
 
-  it('N is always 9 — every FoxMapper report is hand-entered by a human', () => {
-    fc.assert(
+  it('N is always 9 — every FoxMapper report is hand-entered by a human', async () => {
+    await fc.assert(
       fc.property(bearingReportArb, (report) => {
         expect(encodeBearing(report.payload).n).toBe(9);
       }),
@@ -171,8 +171,8 @@ describe('null is s=0, always', () => {
     expect(encodeNull().raw).toBe('DFS0000');
   });
 
-  it('never emits s=0 for an omni report', () => {
-    fc.assert(
+  it('never emits s=0 for an omni report', async () => {
+    await fc.assert(
       fc.property(omniReportArb, (report) => {
         expect(encodeOmni(report.payload).s).not.toBe(0);
       }),
@@ -191,8 +191,8 @@ describe('BRG degree conversion', () => {
     expect(brgToDegrees('360')).toBe(0);
   });
 
-  it('round-trips every whole degree', () => {
-    fc.assert(
+  it('round-trips every whole degree', async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 359 }), (deg) => {
         expect(brgToDegrees(degreesToBrg(deg))).toBe(deg);
       }),
@@ -240,8 +240,8 @@ describe('the stored wire object', () => {
     });
   });
 
-  it('carries the raw string, so a wrong parse never destroys the original', () => {
-    fc.assert(
+  it('carries the raw string, so a wrong parse never destroys the original', async () => {
+    await fc.assert(
       fc.property(digitArb, digitArb, digitArb, (n, r, q) => {
         const raw = `000/000/090/${n}${r}${q}`;
         expect(toWireFields(decodeWire(raw)).raw).toBe(raw);
