@@ -19,6 +19,7 @@ use foxmapper_server::{
 };
 use std::sync::Arc;
 use tokio::sync::broadcast;
+use tokio_util::sync::CancellationToken;
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
 
@@ -59,6 +60,11 @@ impl TestDb {
         Self { pool, name, base }
     }
 
+    /// For a relay that runs as its own process and opens its own pool.
+    pub fn url(&self) -> String {
+        swap_database(&self.base, &self.name)
+    }
+
     pub fn state(&self) -> AppState {
         self.state_with(RateLimiter::default(), ClientIpSource::default())
     }
@@ -72,6 +78,7 @@ impl TestDb {
             notify_tx,
             rate_limiter: Arc::new(limiter),
             client_ip: Arc::new(client_ip),
+            shutdown: CancellationToken::new(),
         }
     }
 

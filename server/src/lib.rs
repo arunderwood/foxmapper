@@ -22,6 +22,7 @@ use axum::{
 use sqlx::{postgres::PgListener, PgPool};
 use std::sync::Arc;
 use tokio::sync::{broadcast, oneshot};
+use tokio_util::sync::CancellationToken;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -31,6 +32,9 @@ pub struct AppState {
     pub rate_limiter: Arc<rate_limit::RateLimiter>,
     /// Which address the rate limit keys on. Defaults to the peer address.
     pub client_ip: Arc<rate_limit::ClientIpSource>,
+    /// Cancelled when the relay is stopping. A graceful shutdown waits for every open connection, so
+    /// a handler that would otherwise never finish has to watch this.
+    pub shutdown: CancellationToken,
 }
 
 /// There is deliberately no join endpoint: joining is a purely local act. The device mints its own
