@@ -19,6 +19,8 @@ projects:
             dockerfilePath: ./Dockerfile
             dockerContext: .
             plan: starter
+            # Gates each deploy: traffic moves to the new instance once this passes. The rules that keep
+            # deploys invisible to a hunt, "never attach a disk" among them, are in docs/deploys.md.
             healthCheckPath: /health
             # Wait for CI. The default is `commit`, which ships every push to main whether the tests
             # passed or not — and the one thing this service exists for is a hunt happening outdoors,
