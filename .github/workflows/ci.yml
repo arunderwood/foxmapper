@@ -10,8 +10,12 @@ permissions:
   contents: read
 
 # A second push to a PR makes the first run's answer worthless, so stop paying for it.
+#
+# On main, runs must never wait for each other. Render deploys a commit when all of its checks have
+# passed, but a waiting run has no checks yet, so Render would deploy without it. Grouping by commit
+# means every run starts immediately.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
