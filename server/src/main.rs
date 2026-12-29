@@ -12,11 +12,11 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use tower_http::trace::TraceLayer;
 
-const PURGE_INTERVAL: Duration = Duration::from_secs(60 * 60);
-const EVICT_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const PURGE_INTERVAL: Duration = Duration::from_hours(1);
+const EVICT_INTERVAL: Duration = Duration::from_hours(1);
 /// An IP that has not appended for an hour has a full bucket anyway, so forgetting it enforces
 /// nothing less and stops the map growing for the life of the process.
-const EVICT_IDLE_AFTER: Duration = Duration::from_secs(60 * 60);
+const EVICT_IDLE_AFTER: Duration = Duration::from_hours(1);
 
 /// Names the header the proxy in front of the relay writes the caller's address into. Unset means
 /// the peer address, which behind a proxy is the proxy. See `ClientIpSource` and `render.yaml`.

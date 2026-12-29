@@ -107,7 +107,7 @@ fn idle_buckets_are_evicted() {
 fn eviction_spares_a_bucket_still_in_use() {
     let limiter = RateLimiter::default();
     limiter.allow(ip(8), 1);
-    limiter.evict_idle(Duration::from_secs(60 * 60));
+    limiter.evict_idle(Duration::from_hours(1));
     assert_eq!(
         limiter.tracked_ips(),
         1,
@@ -129,7 +129,7 @@ fn a_batch_larger_than_the_bucket_can_never_be_accepted() {
         "a batch of 601 was accepted, so this test no longer guards the deadlock"
     );
     assert!(
-        !limiter.allow_at(ip(9), 601, start + Duration::from_secs(60 * 60)),
+        !limiter.allow_at(ip(9), 601, start + Duration::from_hours(1)),
         "an hour of refill cannot lift a full bucket above its own capacity"
     );
     assert!(
