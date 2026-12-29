@@ -1,11 +1,15 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
 
 use foxmapper_server::{
     rate_limit, rate_limit::ClientIpSource, rate_limit::RateLimiter, router, spawn_listener, store,
     AppState,
 };
 use sqlx::postgres::PgPoolOptions;
-use tokio::sync::broadcast;
+use tokio::{
+    signal::unix::{signal, SignalKind},
+    sync::broadcast,
+};
+use tokio_util::sync::CancellationToken;
 use tower_http::trace::TraceLayer;
 
 const PURGE_INTERVAL: Duration = Duration::from_secs(60 * 60);
@@ -45,11 +49,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let rate_limiter = Arc::new(RateLimiter::default());
     rate_limit::spawn_eviction(rate_limiter.clone(), EVICT_INTERVAL, EVICT_IDLE_AFTER);
 
+    let shutdown = CancellationToken::new();
     let state = AppState {
         pool,
         notify_tx,
         rate_limiter,
         client_ip: Arc::new(ClientIpSource::from_env(TRUSTED_CLIENT_IP_HEADER)),
+        shutdown: shutdown.clone(),
     };
 
     // Serve the PWA alongside the API when a build is present. In development the two run apart
@@ -70,17 +76,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // into_make_service_with_connect_info: the rate limit needs the peer address, as its key when
     // no trusted header is configured and as its fallback when one is but does not arrive.
-    axum::serve(
+    let server = axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
+    .with_graceful_shutdown({
+        let shutdown = shutdown.clone();
+        async move {
+            shutdown_signal().await;
+            tracing::info!("shutting down");
+            shutdown.cancel();
+        }
+    });
+
+    tokio::select! {
+        result = server.into_future() => result?,
+        () = drain_deadline(&shutdown) => {
+            tracing::warn!("connections still open at the drain deadline; closing them");
+        }
+    }
 
     Ok(())
 }
 
+/// Resolves on Ctrl-C, or on the SIGTERM a platform stops a container with.
+///
+/// SIGTERM needs a handler to do anything at all in production: the relay is PID 1 there, which
+/// the kernel exempts from the signal's default action.
 async fn shutdown_signal() {
-    let _ = tokio::signal::ctrl_c().await;
-    tracing::info!("shutting down");
+    let mut sigterm = signal(SignalKind::terminate()).expect("install the SIGTERM handler");
+    tokio::select! {
+        result = tokio::signal::ctrl_c() => result.expect("install the Ctrl-C handler"),
+        _ = sigterm.recv() => {}
+    }
+}
+
+/// How long open requests get to finish once the relay is stopping. Long enough for a full batch
+/// over a poor link, and short of the 30 s after which Render kills the process.
+const DRAIN_DEADLINE: Duration = Duration::from_secs(10);
+
+/// Resolves once the relay has been stopping for `DRAIN_DEADLINE`.
+///
+/// Graceful shutdown waits for every request that has started, and a phone that lost signal
+/// halfway through sending one never finishes it.
+async fn drain_deadline(shutdown: &CancellationToken) {
+    shutdown.cancelled().await;
+    tokio::time::sleep(DRAIN_DEADLINE).await;
 }

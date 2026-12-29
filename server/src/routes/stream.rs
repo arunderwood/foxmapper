@@ -20,6 +20,9 @@ use tokio::sync::broadcast::error::RecvError;
 use crate::{store, AppState};
 
 const RETRY: Duration = Duration::from_secs(5);
+/// Sent as a stream ends because the relay is stopping. In a deploy the next relay is already taking
+/// traffic by then, so waiting out `RETRY` would only be time the hunter is not live.
+const RETRY_ON_SHUTDOWN: Duration = Duration::from_millis(250);
 /// Sparse on purpose — each heartbeat is a radio wake-up on a phone in the field.
 const HEARTBEAT: Duration = Duration::from_secs(45);
 
@@ -48,6 +51,7 @@ pub async fn stream(
         .unwrap_or(0);
 
     let mut notifications = state.notify_tx.subscribe();
+    let shutdown = state.shutdown.clone();
     let pool = state.pool.clone();
     let hunt_code = code.clone();
 
@@ -89,7 +93,16 @@ pub async fn stream(
             // which is the same code path as catch-up — the cursor, not the channel, is the
             // source of truth about what a client has seen.
             loop {
-                match notifications.recv().await {
+                let received = tokio::select! {
+                    received = notifications.recv() => received,
+                    // Ending the response is all a client needs: the browser reconnects by itself,
+                    // and `Last-Event-ID` resumes it where this stream stopped.
+                    () = shutdown.cancelled() => {
+                        yield Ok(Event::default().retry(RETRY_ON_SHUTDOWN));
+                        return;
+                    }
+                };
+                match received {
                     Ok(notified) if notified == hunt_code => break,
                     Ok(_) => {}
                     Err(RecvError::Lagged(n)) => {

@@ -15,3 +15,6 @@ Reference material for the FoxMapper client, its data, and the relay that carrie
 - [database.md](database.md) — measuring the production Postgres: per-statement timing, which
   columns on this instance are meaningless, and why its transaction count is a statistic about
   Render rather than about the relay.
+- [deploys.md](deploys.md) — how a deploy replaces the relay without interrupting a hunt, and the
+  rules a change has to follow for that to stay true. Read it before adding a migration, a
+  long-lived endpoint, or in-process state.
