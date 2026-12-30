@@ -431,10 +431,10 @@ a USB stick of JSON would satisfy every rule above. What FoxMapper's own relay d
 The server stores an opaque envelope and holds no domain fact a device could not recompute. It
 **interprets nothing and bounds everything**:
 
-- A report must be a JSON object with a UUID `id`, and its numbers and strings must be ones a JSON
-  parser can read. Nothing else in it is checked. Phones queue reports offline and one refused report
-  blocks its whole batch on every retry, so a relay that validated report kinds could jam the queue
-  of an app newer than itself.
+- A report must be a JSON object with a UUID `id` that an ordinary parser can read: numbers within
+  the range of a 64-bit float, strings that are valid Unicode, and nesting under 128 levels. What it
+  says is not checked. Phones queue reports offline and one refused report blocks its whole batch on
+  every retry, so a relay that validated report kinds could jam the queue of an app newer than itself.
 - A request carries 1 to 200 reports of at most 8 KB each.
 - A body comes back as the exact text that was sent. The stream has one exception: SSE cannot carry
   a carriage return, so one between JSON tokens arrives as a newline.

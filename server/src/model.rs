@@ -5,8 +5,8 @@
 //! compute one, and the constitution puts the estimate on the client or nowhere.
 //!
 //! A body is held as the text the client wrote, for two reasons. Every device gets the author's
-//! exact bytes, and a report costs the relay what it weighs: a parsed tree of the same report can
-//! be many times larger than its text, which no bound on the text would catch.
+//! exact bytes, and a report costs the relay what it weighs: a parsed tree can be many times larger
+//! than its text, so a cap on the text would understate what is held.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{value::RawValue, Value};
@@ -52,9 +52,9 @@ impl IncomingReport {
     /// Extracts `id` and keeps the text untouched.
     ///
     /// The whole body is parsed, though only `id` is wanted. `RawValue` checks grammar and nothing
-    /// more, so it holds numbers no `f64` can and escapes that are not text. Every device reads the
-    /// whole log, and a parser that refuses one such body refuses the page it came in. The tree
-    /// lives only as long as this call.
+    /// more, so it holds numbers no `f64` can, escapes that are not text, and nesting of any depth.
+    /// Every device reads the whole log, and a parser that refuses one such body refuses the page it
+    /// came in. The tree lives only as long as this call.
     pub fn parse(body: Box<RawValue>) -> Result<Self, ParseError> {
         let value: Value = serde_json::from_str(body.get())?;
         let object = value.as_object().ok_or(ParseError::NotAnObject)?;

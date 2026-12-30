@@ -190,6 +190,8 @@ async fn a_malformed_report_is_refused_alone_and_in_a_batch() {
         with_id("1e400"),
         with_id("-1e400"),
         with_id("1e100000"),
+        // Just past where rounding to the largest `f64` stops. JavaScript reads it as `Infinity`.
+        with_id("1.79769313486231589e308"),
         with_id(r#""\ud800""#),
         with_id(r#""\udc00\ud800""#),
         with_id("01"),
@@ -223,6 +225,40 @@ async fn a_malformed_report_is_refused_alone_and_in_a_batch() {
         .await
         .expect("count");
     assert_eq!(stored, 0, "part of a refused request was stored");
+
+    db.cleanup().await;
+}
+
+/// `serde_json` gives this key a private meaning: `Value` replaces an object that starts with it by
+/// the JSON inside its string. The `id` it then finds is not one the stored text has.
+#[tokio::test]
+async fn an_id_that_only_serde_json_can_see_is_refused() {
+    const KEY: &str = "$serde_json::private::RawValue";
+    let db = TestDb::new().await;
+    let code = "quiet-fox-8821-h7k2";
+    db.seed_hunt(code).await;
+    let base = serve(db.state()).await;
+    let http = reqwest::Client::new();
+
+    let id = Uuid::new_v4();
+    let escaped = KEY.replacen('$', "\\u0024", 1);
+    for body in [
+        format!(r#"{{"{KEY}":"{{\"id\":\"{id}\"}}"}}"#),
+        format!(r#"{{"{escaped}":"{{\"id\":\"{id}\"}}"}}"#),
+        format!(r#"{{"id":{{"{KEY}":"\"{id}\""}}}}"#),
+        format!(r#"{{"id":{{"{escaped}":"\"{id}\""}}}}"#),
+    ] {
+        for request in [body.clone(), format!("[{body}]")] {
+            let r = http
+                .post(format!("{base}/api/hunts/{code}/reports"))
+                .header("content-type", "application/json")
+                .body(request.clone())
+                .send()
+                .await
+                .expect("post");
+            assert!(r.status().is_client_error(), "{} for {request}", r.status());
+        }
+    }
 
     db.cleanup().await;
 }
