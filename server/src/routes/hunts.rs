@@ -7,7 +7,7 @@ use axum::{
 };
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
+use std::{net::SocketAddr, num::NonZeroUsize};
 
 use crate::{model::Target, now_ms, store, AppState};
 
@@ -81,7 +81,7 @@ pub const MAX_LABEL_CHARS: usize = 128;
 /// Tokens a hunt costs, against the same 600-token bucket a report draws from. A discouragement,
 /// not a quota: a club starting a dozen hunts in an afternoon never notices, a script writing rows
 /// in a loop stops.
-const CREATE_HUNT_COST: usize = 5;
+const CREATE_HUNT_COST: NonZeroUsize = NonZeroUsize::new(5).unwrap();
 
 #[derive(Debug, Deserialize)]
 pub struct CreateHuntRequest {

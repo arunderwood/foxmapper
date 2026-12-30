@@ -7,8 +7,8 @@
 
 mod common;
 
-use common::{report_body, TestDb};
-use foxmapper_server::{model::IncomingReport, model::Target, store};
+use common::{incoming, TestDb};
+use foxmapper_server::{model::Target, store};
 use sqlx::{postgres::PgPoolOptions, Connection, PgConnection};
 use std::time::Duration;
 use uuid::Uuid;
@@ -36,7 +36,7 @@ async fn a_cancelled_append_leaves_no_transaction_behind() {
     // Stepped timeouts, so some cancel lands inside `BEGIN` however fast this machine is.
     for micros in 0..400u64 {
         let id = Uuid::new_v4();
-        let report = IncomingReport::from_value(report_body(id, "null")).expect("valid report");
+        let report = incoming(id, "null");
         let _ = tokio::time::timeout(
             Duration::from_micros(micros),
             store::append_reports(&pool, CODE, &[report], 1_000),

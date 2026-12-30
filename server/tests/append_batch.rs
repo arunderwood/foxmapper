@@ -7,7 +7,7 @@
 
 mod common;
 
-use common::{report_body, TestDb};
+use common::{incoming, TestDb};
 use foxmapper_server::{model::IncomingReport, routes::reports::MAX_BATCH, store};
 use uuid::Uuid;
 
@@ -24,9 +24,7 @@ fn descending_ids(n: usize) -> Vec<Uuid> {
 fn batch(ids: &[Uuid]) -> Vec<IncomingReport> {
     ids.iter()
         .enumerate()
-        .map(|(position, id)| {
-            IncomingReport::from_value(report_body(*id, &position.to_string())).expect("parse")
-        })
+        .map(|(position, id)| incoming(*id, &position.to_string()))
         .collect()
 }
 
@@ -116,9 +114,9 @@ async fn a_batch_that_repeats_an_id_keeps_the_first_one() {
     let repeated = Uuid::new_v4();
     let fresh = Uuid::new_v4();
     let flush = vec![
-        IncomingReport::from_value(report_body(repeated, "first")).expect("parse"),
-        IncomingReport::from_value(report_body(fresh, "fresh")).expect("parse"),
-        IncomingReport::from_value(report_body(repeated, "second")).expect("parse"),
+        incoming(repeated, "first"),
+        incoming(fresh, "fresh"),
+        incoming(repeated, "second"),
     ];
 
     let accepted = store::append_reports(&db.pool, CODE, &flush, 1_000)

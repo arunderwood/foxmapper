@@ -4,13 +4,10 @@
 
 mod common;
 
-use common::{report_body, TestDb};
-use foxmapper_server::{
-    model::IncomingReport,
-    store::{
-        self,
-        purge::{purge_idle_hunts, RETENTION_MS},
-    },
+use common::{incoming, TestDb};
+use foxmapper_server::store::{
+    self,
+    purge::{purge_idle_hunts, RETENTION_MS},
 };
 use uuid::Uuid;
 
@@ -42,7 +39,7 @@ async fn the_idle_clock_restarts_on_every_append() {
 
     // A report arrives 29 days in.
     let late = CREATED + RETENTION_MS - 24 * 60 * 60 * 1_000;
-    let report = IncomingReport::from_value(report_body(Uuid::new_v4(), "bearing")).expect("parse");
+    let report = incoming(Uuid::new_v4(), "bearing");
     store::append_reports(&db.pool, CODE, &[report], late)
         .await
         .expect("append");
@@ -68,7 +65,7 @@ async fn purge_takes_the_reports_with_it() {
     db.seed_hunt(CODE).await;
 
     for _ in 0..3 {
-        let r = IncomingReport::from_value(report_body(Uuid::new_v4(), "null")).expect("parse");
+        let r = incoming(Uuid::new_v4(), "null");
         store::append_reports(&db.pool, CODE, &[r], CREATED)
             .await
             .expect("append");
@@ -116,7 +113,7 @@ async fn appending_to_a_purged_hunt_is_not_found() {
         .await
         .expect("purge");
 
-    let report = IncomingReport::from_value(report_body(Uuid::new_v4(), "fix")).expect("parse");
+    let report = incoming(Uuid::new_v4(), "fix");
     let result = store::append_reports(&db.pool, CODE, &[report], CREATED).await;
     assert!(matches!(result, Err(store::StoreError::HuntNotFound)));
 
@@ -130,7 +127,7 @@ async fn purge_leaves_active_hunts_alone() {
     db.seed_hunt("brisk-owl-3310-k2m9").await;
 
     let fresh = CREATED + RETENTION_MS;
-    let report = IncomingReport::from_value(report_body(Uuid::new_v4(), "omni")).expect("parse");
+    let report = incoming(Uuid::new_v4(), "omni");
     store::append_reports(&db.pool, "brisk-owl-3310-k2m9", &[report], fresh)
         .await
         .expect("append");

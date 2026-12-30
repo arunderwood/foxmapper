@@ -205,7 +205,7 @@ found     = ∃ r ∈ active : r.kind = "fix"
 observers = distinct(r.observer.callsign for r in active)
 ```
 
-**Skip what you cannot read; do not drop it.** The relay never reads a report body, so anyone
+**Skip what you cannot read; do not drop it.** The relay does not interpret a report body, so anyone
 holding a hunt code can post one that is missing its `observer` or has a `lat` of `null`. A reader
 that dereferences such a body crashes on every fold, for every participant, for as long as the log
 holds it. Skip it in the fold — but keep it in the set: it is still a member, it still counts
@@ -429,7 +429,15 @@ a USB stick of JSON would satisfy every rule above. What FoxMapper's own relay d
 - `GET /api/hunts/{code}` — metadata plus `id_digest`, for detecting divergence cheaply.
 
 The server stores an opaque envelope and holds no domain fact a device could not recompute. It
-never parses a report body.
+**interprets nothing and bounds everything**:
+
+- A report must be a JSON object with a UUID `id`, and its numbers and strings must be ones a JSON
+  parser can read. Nothing else in it is checked. Phones queue reports offline and one refused report
+  blocks its whole batch on every retry, so a relay that validated report kinds could jam the queue
+  of an app newer than itself.
+- A request carries 1 to 200 reports of at most 8 KB each.
+- A body comes back as the exact text that was sent. The stream has one exception: SSE cannot carry
+  a carriage return, so one between JSON tokens arrives as a newline.
 
 **`id_digest` is specified exactly**, because "SHA-256 over the sorted id list" is not a
 specification — a third party would guess a different answer and the audit would report divergence

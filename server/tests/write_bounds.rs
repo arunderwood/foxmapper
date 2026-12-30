@@ -82,6 +82,67 @@ async fn an_oversized_report_is_refused_and_costs_nothing() {
 }
 
 #[tokio::test]
+async fn an_empty_batch_is_refused_and_costs_nothing() {
+    let db = TestDb::new().await;
+    let code = "quiet-fox-8821-h7k2";
+    db.seed_hunt(code).await;
+    let state = db.state_with(strict_limiter(1.0), ClientIpSource::default());
+    let base = serve(state).await;
+    let http = reqwest::Client::new();
+
+    let post = |body: serde_json::Value| {
+        http.post(format!("{base}/api/hunts/{code}/reports"))
+            .json(&body)
+            .send()
+    };
+
+    let r = post(serde_json::json!([])).await.expect("post");
+    assert_eq!(r.status(), 400, "a batch of nothing was accepted");
+
+    let r = post(report_body(Uuid::new_v4(), "bearing"))
+        .await
+        .expect("post");
+    assert_eq!(r.status(), 202, "the refusal spent the only token");
+
+    // The bucket is empty now, which is where a request that costs nothing would still get through.
+    let r = post(serde_json::json!([])).await.expect("post");
+    assert_eq!(r.status(), 400);
+
+    db.cleanup().await;
+}
+
+#[tokio::test]
+async fn the_cap_measures_the_text_that_is_stored() {
+    let db = TestDb::new().await;
+    let code = "quiet-fox-8821-h7k2";
+    db.seed_hunt(code).await;
+    let base = serve(db.state()).await;
+    let http = reqwest::Client::new();
+
+    // Padded with spacing, which reprinting would drop and storing the text keeps.
+    let padded_to = |bytes: usize| {
+        let body = format!(r#"{{"id":"{}"}}"#, Uuid::new_v4());
+        let padding = " ".repeat(bytes - body.len());
+        body.replace('}', &format!("{padding}}}"))
+    };
+
+    for (bytes, status) in [(MAX_REPORT_BYTES, 202), (MAX_REPORT_BYTES + 1, 413)] {
+        for request in [padded_to(bytes), format!("[{}]", padded_to(bytes))] {
+            let r = http
+                .post(format!("{base}/api/hunts/{code}/reports"))
+                .header("content-type", "application/json")
+                .body(request)
+                .send()
+                .await
+                .expect("post");
+            assert_eq!(r.status(), status, "a report of {bytes} bytes");
+        }
+    }
+
+    db.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_report_just_under_the_cap_is_accepted() {
     let db = TestDb::new().await;
     let code = "quiet-fox-8821-h7k2";

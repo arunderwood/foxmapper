@@ -166,6 +166,67 @@ async fn an_array_of_reports_is_accepted_as_a_queue_flush() {
     db.cleanup().await;
 }
 
+/// Every device reads the whole log, so a body one of their parsers refuses is a page none of them
+/// can get past. The relay turns those away along with bodies that carry no usable `id`.
+#[tokio::test]
+async fn a_malformed_report_is_refused_alone_and_in_a_batch() {
+    let db = TestDb::new().await;
+    let code = "quiet-fox-8821-h7k2";
+    db.seed_hunt(code).await;
+    let base = serve(db.state()).await;
+    let http = reqwest::Client::new();
+
+    let id = Uuid::new_v4();
+    let with_id = |rest: &str| format!(r#"{{"id":"{id}","n":{rest}}}"#);
+    let malformed = [
+        "3".to_string(),
+        "null".to_string(),
+        format!(r#""{id}""#),
+        format!(r#"[["{id}"]]"#),
+        "{}".to_string(),
+        r#"{"kind":"fix"}"#.to_string(),
+        r#"{"id":7}"#.to_string(),
+        r#"{"id":"not-a-uuid"}"#.to_string(),
+        with_id("1e400"),
+        with_id("-1e400"),
+        with_id("1e100000"),
+        with_id(r#""\ud800""#),
+        with_id(r#""\udc00\ud800""#),
+        with_id("01"),
+        with_id("NaN"),
+        with_id("\"a\nb\""),
+        with_id(&format!("{}{}", "[".repeat(200), "]".repeat(200))),
+        format!(r#"{{"id":"{id}""#),
+    ]
+    .map(String::into_bytes)
+    .into_iter()
+    .chain([[format!(r#"{{"id":"{id}","n":""#).as_bytes(), b"\xff\"}"].concat()]);
+
+    for body in malformed {
+        let good = report_body(Uuid::new_v4(), "bearing").to_string();
+        let batch = [b"[", good.as_bytes(), b",", &body, b"]"].concat();
+        for request in [body, batch] {
+            let shown = String::from_utf8_lossy(&request).into_owned();
+            let r = http
+                .post(format!("{base}/api/hunts/{code}/reports"))
+                .header("content-type", "application/json")
+                .body(request)
+                .send()
+                .await
+                .expect("post");
+            assert_eq!(r.status(), 400, "wrong answer to {shown}");
+        }
+    }
+
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM reports")
+        .fetch_one(&db.pool)
+        .await
+        .expect("count");
+    assert_eq!(stored, 0, "part of a refused request was stored");
+
+    db.cleanup().await;
+}
+
 #[tokio::test]
 async fn the_stream_returns_204_for_a_purged_or_unknown_hunt() {
     let db = TestDb::new().await;
