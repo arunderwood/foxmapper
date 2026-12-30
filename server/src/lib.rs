@@ -1,13 +1,20 @@
 //! The relay.
 //!
 //! It stores reports, tells a device what it is missing, pushes new ones, and purges at 30 days.
-//! It has **no opinion about direction finding** — it never parses a report body, and every
-//! endpoint would be identical if the payload were recipes.
+//! The rule for a report is that the relay **interprets nothing and bounds everything**.
 //!
-//! That is not minimalism for its own sake. Principle III says nothing may require a live server
+//! *Interprets nothing*: it has no opinion about direction finding, and every endpoint would be
+//! identical if the payload were recipes. It checks that a report is JSON with a UUID for an `id`,
+//! then stores and returns the text as written. Phones queue reports offline, and one refused
+//! report blocks its whole batch on every retry, so a relay that validated report kinds could jam
+//! the queue of an app newer than itself. Principle III says nothing may require a live server
 //! round-trip to be useful in the field, and Principle IV says the estimate is never authoritative
 //! on the server. An API that could interpret a bearing would be an API someone would eventually
 //! ask to compute one.
+//!
+//! *Bounds everything*: anyone holding a hunt code can write to it, so the number of reports in a
+//! request and the size of each are capped before anything is stored. The caps hold for what is
+//! kept as well as what arrives, because the text is never expanded.
 
 pub mod model;
 pub mod rate_limit;

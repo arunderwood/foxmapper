@@ -6,11 +6,16 @@
 use foxmapper_server::rate_limit::RateLimiter;
 use std::{
     net::{IpAddr, Ipv4Addr},
+    num::NonZeroUsize,
     time::{Duration, Instant},
 };
 
 fn ip(last: u8) -> IpAddr {
     IpAddr::V4(Ipv4Addr::new(10, 0, 0, last))
+}
+
+fn tokens(cost: usize) -> NonZeroUsize {
+    NonZeroUsize::new(cost).expect("a request costs something")
 }
 
 #[test]
@@ -23,7 +28,7 @@ fn a_hunt_full_of_hunters_reporting_hard_never_touches_it() {
         for six in 0..6 {
             let at = start + Duration::from_secs(minute * 60 + six * 10);
             assert!(
-                limiter.allow_at(ip(1), 1, at),
+                limiter.allow_at(ip(1), tokens(1), at),
                 "the limit fired during a normal hunt at minute {minute}"
             );
         }
@@ -35,7 +40,7 @@ fn a_queue_flush_of_fifty_reports_is_accepted() {
     // Coming back into coverage after an offline stretch dumps the whole queue at once. That is
     // the normal case, not an attack.
     let limiter = RateLimiter::default();
-    assert!(limiter.allow(ip(2), 50));
+    assert!(limiter.allow(ip(2), tokens(50)));
 }
 
 #[test]
@@ -44,7 +49,7 @@ fn a_runaway_script_is_eventually_stopped() {
     let now = Instant::now();
     let mut allowed = 0;
     for _ in 0..5_000 {
-        if limiter.allow_at(ip(3), 1, now) {
+        if limiter.allow_at(ip(3), tokens(1), now) {
             allowed += 1;
         }
     }
@@ -58,10 +63,13 @@ fn a_runaway_script_is_eventually_stopped() {
 fn the_bucket_refills_over_time() {
     let limiter = RateLimiter::new(10.0, 5.0);
     let start = Instant::now();
-    assert!(limiter.allow_at(ip(4), 10, start));
-    assert!(!limiter.allow_at(ip(4), 1, start), "bucket should be empty");
+    assert!(limiter.allow_at(ip(4), tokens(10), start));
     assert!(
-        limiter.allow_at(ip(4), 5, start + Duration::from_secs(1)),
+        !limiter.allow_at(ip(4), tokens(1), start),
+        "bucket should be empty"
+    );
+    assert!(
+        limiter.allow_at(ip(4), tokens(5), start + Duration::from_secs(1)),
         "one second refills five"
     );
 }
@@ -72,14 +80,14 @@ fn one_flooding_ip_does_not_starve_another() {
     let limiter = RateLimiter::new(10.0, 1.0);
     let now = Instant::now();
     for _ in 0..20 {
-        limiter.allow_at(ip(5), 1, now);
+        limiter.allow_at(ip(5), tokens(1), now);
     }
     assert!(
-        !limiter.allow_at(ip(5), 1, now),
+        !limiter.allow_at(ip(5), tokens(1), now),
         "flooder should be limited"
     );
     assert!(
-        limiter.allow_at(ip(6), 1, now),
+        limiter.allow_at(ip(6), tokens(1), now),
         "an unrelated hunter was starved"
     );
 }
@@ -88,7 +96,7 @@ fn one_flooding_ip_does_not_starve_another() {
 fn idle_buckets_are_evicted() {
     let limiter = RateLimiter::default();
     for last in 0..10 {
-        limiter.allow(ip(last), 1);
+        limiter.allow(ip(last), tokens(1));
     }
     assert_eq!(limiter.tracked_ips(), 10);
 
@@ -100,13 +108,13 @@ fn idle_buckets_are_evicted() {
     );
 
     // The bucket is rebuilt on next use, so eviction enforces nothing less.
-    assert!(limiter.allow(ip(7), 1));
+    assert!(limiter.allow(ip(7), tokens(1)));
 }
 
 #[test]
 fn eviction_spares_a_bucket_still_in_use() {
     let limiter = RateLimiter::default();
-    limiter.allow(ip(8), 1);
+    limiter.allow(ip(8), tokens(1));
     limiter.evict_idle(Duration::from_hours(1));
     assert_eq!(
         limiter.tracked_ips(),
@@ -125,15 +133,15 @@ fn a_batch_larger_than_the_bucket_can_never_be_accepted() {
     let limiter = RateLimiter::default();
     let start = Instant::now();
     assert!(
-        !limiter.allow_at(ip(9), 601, start),
+        !limiter.allow_at(ip(9), tokens(601), start),
         "a batch of 601 was accepted, so this test no longer guards the deadlock"
     );
     assert!(
-        !limiter.allow_at(ip(9), 601, start + Duration::from_hours(1)),
+        !limiter.allow_at(ip(9), tokens(601), start + Duration::from_hours(1)),
         "an hour of refill cannot lift a full bucket above its own capacity"
     );
     assert!(
-        limiter.allow_at(ip(9), 600, start),
+        limiter.allow_at(ip(9), tokens(600), start),
         "a batch at exactly the capacity must still fit a fresh bucket"
     );
 }
@@ -264,13 +272,13 @@ mod client_ip {
 
     #[test]
     fn each_header_value_gets_its_own_bucket() {
-        use super::RateLimiter;
+        use super::{tokens, RateLimiter};
         let source = ClientIpSource::trusting(HEADER);
         let limiter = RateLimiter::new(1.0, 0.0);
-        assert!(limiter.allow(source.resolve(&headers("198.51.100.1"), peer()), 1));
-        assert!(!limiter.allow(source.resolve(&headers("198.51.100.1"), peer()), 1));
+        assert!(limiter.allow(source.resolve(&headers("198.51.100.1"), peer()), tokens(1)));
+        assert!(!limiter.allow(source.resolve(&headers("198.51.100.1"), peer()), tokens(1)));
         assert!(
-            limiter.allow(source.resolve(&headers("198.51.100.2"), peer()), 1),
+            limiter.allow(source.resolve(&headers("198.51.100.2"), peer()), tokens(1)),
             "one flooder starved everyone else sharing the proxy"
         );
     }

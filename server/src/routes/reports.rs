@@ -1,16 +1,19 @@
 //! Append and catch-up.
+//!
+//! The relay interprets nothing and bounds everything, and this is where the bounds are: a request
+//! becomes a [`Batch`] or goes no further.
 
 use axum::{
     extract::{ConnectInfo, Path, Query, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use std::net::SocketAddr;
+use serde::{de::IgnoredAny, Deserialize, Serialize};
+use serde_json::value::RawValue;
+use std::{net::SocketAddr, num::NonZeroUsize};
 
 use crate::{
-    model::{IncomingReport, ReportEnvelope},
+    model::{IncomingReport, ParseError, ReportEnvelope},
     now_ms, store, AppState,
 };
 
@@ -21,7 +24,7 @@ use crate::{
 /// the same batch, and the device is stuck with reports nobody else can see.
 pub const MAX_BATCH: usize = 200;
 
-/// Bytes per report, measured on the envelope and nothing inside it.
+/// Bytes per report, measured on the text as sent, which is also the text stored and returned.
 ///
 /// Eight times the worst case the format allows (~1 KB: signed, with a raw APRS frame), so it
 /// bounds storage without firing in the field — the doctrine the rate limit is held to. Size is a
@@ -33,20 +36,75 @@ pub struct AppendResponse {
     pub accepted: Vec<String>,
 }
 
-/// One report, or an array of them for a queue flush.
+/// What one append may carry: 1 to [`MAX_BATCH`] reports, each within [`MAX_REPORT_BYTES`].
 ///
-/// Branching on the parsed JSON rather than deriving `#[serde(untagged)]`: `Value` matches an
-/// array too, so an untagged single-report variant silently swallows the whole batch and the
-/// flush 400s — which is the request a phone makes the moment it regains coverage.
-fn bodies_of(request: Value) -> Vec<Value> {
-    match request {
-        Value::Array(reports) => reports,
-        one => vec![one],
+/// Bounded but not yet validated, because the two are paid for differently: a request that breaks a
+/// bound costs its sender nothing, and parsing the reports in one that does not is charged for.
+#[derive(Debug)]
+struct Batch {
+    bodies: Vec<Box<RawValue>>,
+    len: NonZeroUsize,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum BatchError {
+    #[error("batch is not readable JSON: {0}")]
+    Unreadable(#[from] serde_json::Error),
+    #[error("batch is empty")]
+    Empty,
+    #[error("batch holds {0} reports")]
+    TooManyReports(usize),
+    #[error("batch holds a report of {0} bytes")]
+    ReportTooLarge(usize),
+}
+
+impl BatchError {
+    fn status(&self) -> StatusCode {
+        match self {
+            Self::Unreadable(_) | Self::Empty => StatusCode::BAD_REQUEST,
+            Self::TooManyReports(_) | Self::ReportTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+        }
     }
 }
 
-fn serialized_len(body: &Value) -> usize {
-    serde_json::to_vec(body).map_or(usize::MAX, |bytes| bytes.len())
+impl TryFrom<Box<RawValue>> for Batch {
+    type Error = BatchError;
+
+    /// One report, or an array of them for a queue flush.
+    fn try_from(request: Box<RawValue>) -> Result<Self, BatchError> {
+        let bodies: Vec<Box<RawValue>> = if request.get().starts_with('[') {
+            // Counted before it is collected. `IgnoredAny` is zero-sized, so an array of a million
+            // elements is refused without allocating for any of them.
+            let count = serde_json::from_str::<Vec<IgnoredAny>>(request.get())?.len();
+            if count > MAX_BATCH {
+                return Err(BatchError::TooManyReports(count));
+            }
+            serde_json::from_str(request.get())?
+        } else {
+            vec![request]
+        };
+
+        let len = NonZeroUsize::new(bodies.len()).ok_or(BatchError::Empty)?;
+        if let Some(bytes) = bodies
+            .iter()
+            .map(|body| body.get().len())
+            .find(|n| *n > MAX_REPORT_BYTES)
+        {
+            return Err(BatchError::ReportTooLarge(bytes));
+        }
+        Ok(Self { bodies, len })
+    }
+}
+
+impl Batch {
+    fn len(&self) -> NonZeroUsize {
+        self.len
+    }
+
+    /// All or nothing: one malformed report refuses the batch.
+    fn into_reports(self) -> Result<Vec<IncomingReport>, ParseError> {
+        self.bodies.into_iter().map(IncomingReport::parse).collect()
+    }
 }
 
 /// `POST /api/hunts/{code}/reports`. Idempotent by report `id`.
@@ -55,45 +113,28 @@ pub async fn append(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Path(code): Path<String>,
-    Json(request): Json<Value>,
+    Json(request): Json<Box<RawValue>>,
 ) -> Result<(StatusCode, Json<AppendResponse>), StatusCode> {
-    let bodies = bodies_of(request);
-
     // Before any token is spent, so the cost stays proportional to what gets stored: a caller who
     // stores nothing must not be able to drain the bucket others are sharing with them.
-    if bodies.len() > MAX_BATCH {
-        tracing::debug!(count = bodies.len(), "rejecting an oversized batch");
-        return Err(StatusCode::PAYLOAD_TOO_LARGE);
-    }
-    if let Some(bytes) = bodies
-        .iter()
-        .map(serialized_len)
-        .find(|n| *n > MAX_REPORT_BYTES)
-    {
-        tracing::debug!(bytes, "rejecting an oversized report");
-        return Err(StatusCode::PAYLOAD_TOO_LARGE);
-    }
+    let batch = Batch::try_from(request).map_err(|error| {
+        tracing::debug!(%error, "rejecting a batch");
+        error.status()
+    })?;
 
     if !state
         .rate_limiter
-        .allow(state.client_ip.resolve(&headers, peer), bodies.len())
+        .allow(state.client_ip.resolve(&headers, peer), batch.len())
     {
         // The client must treat this as retryable and keep the report queued. A dropped report is
         // the one unacceptable outcome.
         return Err(StatusCode::TOO_MANY_REQUESTS);
     }
 
-    // The only validation the server performs: the JSON parses and `id` is a UUID. It does not
-    // check `kind`, does not validate a heading, and does not reject a confidence of 9. Enforcing
-    // domain rules here would put direction-finding logic in the server.
-    let reports = bodies
-        .into_iter()
-        .map(IncomingReport::from_value)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| {
-            tracing::debug!(%error, "rejecting malformed report");
-            StatusCode::BAD_REQUEST
-        })?;
+    let reports = batch.into_reports().map_err(|error| {
+        tracing::debug!(%error, "rejecting malformed report");
+        StatusCode::BAD_REQUEST
+    })?;
 
     match store::append_reports(&state.pool, &code, &reports, now_ms()).await {
         Ok(accepted) => Ok((

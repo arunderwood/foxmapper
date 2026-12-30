@@ -17,10 +17,12 @@ tokio = { version = "1", features = ["full"] }
 tokio-util = "0.7.18"
 sqlx = { version = "0.9", features = ["postgres", "runtime-tokio", "uuid", "json", "migrate"] }
 serde = { version = "1", features = ["derive"] }
-# float_roundtrip: the default parser can read a float as a neighbouring f64, and a report body is
-# parsed twice (request, then jsonb decode). A coordinate one ulp off is a different report on every
-# device but the author's. Features unify, so this also governs sqlx's jsonb decode.
-serde_json = { version = "1", features = ["float_roundtrip"] }
+# raw_value: a report body travels as the text the client wrote, never as a parsed tree.
+# float_roundtrip: parsing a body decides whether to accept it, and the default parser misjudges the
+# largest numbers. It passes some that every device would read as `Infinity`.
+# 1.0.157 is a floor, not a preference: earlier releases let `RawValue` hold the key `Value` treats
+# as embedded JSON, so a body could pass the `id` check without having one.
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "raw_value"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 rand = "0.10"
 sha2 = "0.11"

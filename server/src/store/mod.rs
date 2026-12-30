@@ -4,9 +4,9 @@ pub mod purge;
 
 use std::collections::HashSet;
 
-use serde_json::Value;
+use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgRow, PgPool, Row};
+use sqlx::{postgres::PgRow, types::Json, PgPool, Row};
 use uuid::Uuid;
 
 use crate::model::{Hunt, HuntDetail, IncomingReport, ReportEnvelope, Target};
@@ -122,7 +122,7 @@ async fn append_in_transaction(
         .await?;
 
     let ids: Vec<Uuid> = reports.iter().map(|r| r.id).collect();
-    let bodies: Vec<&Value> = reports.iter().map(|r| &r.body).collect();
+    let bodies: Vec<&str> = reports.iter().map(|r| r.body.get()).collect();
 
     // The whole batch in one statement. Everything here runs holding the advisory lock, so a
     // round trip per report is a round trip every other append to this hunt spends blocked.
@@ -141,10 +141,13 @@ async fn append_in_transaction(
     // `WITH ORDINALITY` and the explicit `ORDER BY t.ord` are what give `seq` the batch's order.
     // `unnest` emits its elements in order, but nothing in the statement obliges the insert to
     // consume them that way, and `seq` is the order every device replays the log in.
-    sqlx::query(
+    //
+    // Bodies are bound as text and cast here. sqlx binds an array of any JSON type as `jsonb[]`,
+    // and a body that passes through `jsonb` comes out reprinted.
+    let inserted = sqlx::query(
         "INSERT INTO reports (id, hunt_code, received_at, body)
-         SELECT t.id, $3, $4, t.body
-         FROM unnest($1::uuid[], $2::jsonb[]) WITH ORDINALITY AS t(id, body, ord)
+         SELECT t.id, $3, $4, t.body::json
+         FROM unnest($1::uuid[], $2::text[]) WITH ORDINALITY AS t(id, body, ord)
          ORDER BY t.ord
          ON CONFLICT (id) DO NOTHING",
     )
@@ -153,7 +156,8 @@ async fn append_in_transaction(
     .bind(code)
     .bind(received_at)
     .execute(&mut *tx)
-    .await?;
+    .await?
+    .rows_affected();
 
     // Accepted means "in this hunt's log", read back rather than assumed: the client drains its
     // queue on this list, so an id the insert skipped for another hunt must not appear in it.
@@ -169,11 +173,16 @@ async fn append_in_transaction(
 
     // Postgres delivers NOTIFY at commit, so a listener never learns of a seq before it is
     // readable — the same guarantee the advisory lock gives the sequence itself.
-    sqlx::query("SELECT pg_notify($1, $2)")
-        .bind(NOTIFY_CHANNEL)
-        .bind(code)
-        .execute(&mut *tx)
-        .await?;
+    //
+    // Only when the log grew: every open stream on the hunt queries it again for each NOTIFY, and
+    // a client retrying a batch that already landed has given them nothing to read.
+    if inserted > 0 {
+        sqlx::query("SELECT pg_notify($1, $2)")
+            .bind(NOTIFY_CHANNEL)
+            .bind(code)
+            .execute(&mut *tx)
+            .await?;
+    }
 
     tx.commit().await?;
     Ok(accepted)
@@ -219,7 +228,7 @@ pub async fn reports_page(
     code: &str,
     since: i64,
 ) -> Result<ReportPage, sqlx::Error> {
-    let rows = sqlx::query(
+    let reports = sqlx::query(
         "SELECT seq, received_at, body FROM reports
          WHERE hunt_code = $1 AND seq > $2
          ORDER BY seq ASC
@@ -228,22 +237,22 @@ pub async fn reports_page(
     .bind(code.to_lowercase())
     .bind(since)
     .bind(CATCH_UP_PAGE)
+    // Converted as each row arrives, so a page is never held as rows and as envelopes at once.
+    .map(|row| envelope(&row))
     .fetch_all(pool)
     .await?;
 
-    let filled = i64::try_from(rows.len()).is_ok_and(|n| n >= CATCH_UP_PAGE);
+    let filled = i64::try_from(reports.len()).is_ok_and(|n| n >= CATCH_UP_PAGE);
 
-    Ok(ReportPage {
-        reports: rows.iter().map(envelope).collect(),
-        filled,
-    })
+    Ok(ReportPage { reports, filled })
 }
 
 fn envelope(row: &PgRow) -> ReportEnvelope {
+    let Json(body) = row.get::<Json<Box<RawValue>>, _>("body");
     ReportEnvelope {
         seq: row.get("seq"),
         received_at: row.get("received_at"),
-        body: row.get("body"),
+        body,
     }
 }
 

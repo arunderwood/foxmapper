@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use uuid::Uuid;
 
 use foxmapper_server::{
-    model::Target,
+    model::{IncomingReport, ParseError, Target},
     rate_limit::{ClientIpSource, RateLimiter},
     store, AppState,
 };
@@ -147,4 +147,14 @@ pub fn report_body(id: Uuid, kind: &str) -> serde_json::Value {
         "entered_by": { "participant_id": Uuid::new_v4().to_string(), "callsign": "KI7XYZ" },
         "payload": {}
     })
+}
+
+/// A [`report_body`] as the store takes it.
+pub fn incoming(id: Uuid, kind: &str) -> IncomingReport {
+    parse(&report_body(id, kind)).expect("a valid report")
+}
+
+/// Hands `body` to the relay's own validation, as text.
+pub fn parse(body: &serde_json::Value) -> Result<IncomingReport, ParseError> {
+    IncomingReport::parse(serde_json::value::to_raw_value(body).expect("serialize"))
 }

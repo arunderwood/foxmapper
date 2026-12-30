@@ -9,8 +9,8 @@
 
 mod common;
 
-use common::{report_body, whole_log, TestDb};
-use foxmapper_server::{model::IncomingReport, store};
+use common::{incoming, report_body, whole_log, TestDb};
+use foxmapper_server::store;
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -22,7 +22,7 @@ async fn a_cursor_walk_from_zero_returns_the_whole_log() {
     db.seed_hunt(CODE).await;
 
     for _ in 0..5 {
-        let r = IncomingReport::from_value(report_body(Uuid::new_v4(), "null")).expect("parse");
+        let r = incoming(Uuid::new_v4(), "null");
         store::append_reports(&db.pool, CODE, &[r], 1_000)
             .await
             .expect("append");
@@ -42,7 +42,7 @@ async fn reports_come_back_in_ascending_sequence() {
     db.seed_hunt(CODE).await;
 
     for _ in 0..10 {
-        let r = IncomingReport::from_value(report_body(Uuid::new_v4(), "omni")).expect("parse");
+        let r = incoming(Uuid::new_v4(), "omni");
         store::append_reports(&db.pool, CODE, &[r], 1_000)
             .await
             .expect("append");
@@ -66,7 +66,7 @@ async fn walking_the_cursor_sees_every_report_exactly_once() {
     for _ in 0..20 {
         let id = Uuid::new_v4();
         written.insert(id.to_string());
-        let r = IncomingReport::from_value(report_body(id, "bearing")).expect("parse");
+        let r = incoming(id, "bearing");
         store::append_reports(&db.pool, CODE, &[r], 1_000)
             .await
             .expect("append");
@@ -83,7 +83,8 @@ async fn walking_the_cursor_sees_every_report_exactly_once() {
             break;
         };
         cursor = first.seq;
-        seen.push(first.body["id"].as_str().expect("id").to_string());
+        let body: serde_json::Value = serde_json::from_str(first.body.get()).expect("JSON");
+        seen.push(body["id"].as_str().expect("id").to_string());
     }
 
     assert_eq!(seen.len(), written.len());
@@ -103,7 +104,7 @@ async fn concurrent_appends_produce_no_gap_a_reader_can_skip_past() {
     for _ in 0..24 {
         let pool = db.pool.clone();
         handles.push(tokio::spawn(async move {
-            let r = IncomingReport::from_value(report_body(Uuid::new_v4(), "null")).expect("parse");
+            let r = incoming(Uuid::new_v4(), "null");
             store::append_reports(&pool, CODE, &[r], 1_000)
                 .await
                 .expect("append");
@@ -147,7 +148,7 @@ async fn a_reader_that_saw_the_highest_seq_has_seen_every_committed_report() {
     for _ in 0..16 {
         let pool = db.pool.clone();
         handles.push(tokio::spawn(async move {
-            let r = IncomingReport::from_value(report_body(Uuid::new_v4(), "omni")).expect("parse");
+            let r = incoming(Uuid::new_v4(), "omni");
             store::append_reports(&pool, CODE, &[r], 1_000)
                 .await
                 .expect("append");
@@ -200,7 +201,7 @@ async fn an_append_cannot_start_while_another_is_in_flight() {
 
     let pool = db.pool.clone();
     let second = tokio::spawn(async move {
-        let r = IncomingReport::from_value(report_body(Uuid::new_v4(), "omni")).expect("parse");
+        let r = incoming(Uuid::new_v4(), "omni");
         store::append_reports(&pool, CODE, &[r], 2_000).await
     });
 
@@ -223,7 +224,7 @@ async fn one_hunts_reports_never_appear_in_another() {
     db.seed_hunt(CODE).await;
     db.seed_hunt("brisk-owl-3310-k2m9").await;
 
-    let mine = IncomingReport::from_value(report_body(Uuid::new_v4(), "fix")).expect("parse");
+    let mine = incoming(Uuid::new_v4(), "fix");
     store::append_reports(&db.pool, CODE, &[mine], 1_000)
         .await
         .expect("append");

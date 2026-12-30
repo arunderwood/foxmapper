@@ -14,6 +14,7 @@
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr},
+    num::NonZeroUsize,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -50,19 +51,19 @@ impl RateLimiter {
     }
 
     /// Consumes `cost` tokens. A queue flush of 50 reports costs 50 — the client batches, so the
-    /// limit counts reports rather than requests.
+    /// limit counts reports rather than requests. A cost is never zero, because an empty bucket
+    /// can always afford nothing and would let the request through.
     ///
     /// # Panics
     /// If the bucket mutex was poisoned by a panic in another thread.
-    #[allow(clippy::cast_precision_loss)]
-    pub fn allow(&self, ip: IpAddr, cost: usize) -> bool {
+    pub fn allow(&self, ip: IpAddr, cost: NonZeroUsize) -> bool {
         self.allow_at(ip, cost, Instant::now())
     }
 
     /// # Panics
     /// If the bucket mutex was poisoned by a panic in another thread.
     #[allow(clippy::cast_precision_loss)]
-    pub fn allow_at(&self, ip: IpAddr, cost: usize, now: Instant) -> bool {
+    pub fn allow_at(&self, ip: IpAddr, cost: NonZeroUsize, now: Instant) -> bool {
         let mut buckets = self.buckets.lock().expect("rate limiter mutex poisoned");
         let bucket = buckets.entry(ip).or_insert_with(|| Bucket {
             tokens: self.capacity,
@@ -73,7 +74,7 @@ impl RateLimiter {
         bucket.tokens = (bucket.tokens + elapsed * self.refill_per_second).min(self.capacity);
         bucket.last = now;
 
-        let cost = cost as f64;
+        let cost = cost.get() as f64;
         if bucket.tokens >= cost {
             bucket.tokens -= cost;
             true
